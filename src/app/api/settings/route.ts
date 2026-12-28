@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
 import { Settings } from "@/models/Settings";
 import { requireRole } from "@/lib/api-auth";
+import { isSafeHttpUrl, parseJsonBody } from "@/lib/validation";
 
 export async function GET() {
   try {
@@ -23,9 +24,39 @@ export async function PUT(request: Request) {
 
   try {
     await ensureSeeded();
-    const body = await request.json();
+    const parsed = await parseJsonBody<Record<string, unknown>>(request);
+    if ("error" in parsed) return parsed.error;
+    const body = parsed.data;
 
-    const reviewDiscountPercent = Number(body.reviewDiscountPercent);
+    const hotelName = String(body.hotelName || "")
+      .trim()
+      .slice(0, 100);
+    if (hotelName.length < 2) {
+      return NextResponse.json(
+        { error: "Hotel / Restaurant name is required (min 2 chars)." },
+        { status: 400 }
+      );
+    }
+
+    const currencyCode = String(body.currencyCode || "")
+      .trim()
+      .toUpperCase()
+      .slice(0, 8);
+    const currencySymbol = String(body.currencySymbol || "")
+      .trim()
+      .slice(0, 8);
+    if (!currencyCode || !currencySymbol) {
+      return NextResponse.json(
+        { error: "Currency code and symbol are required." },
+        { status: 400 }
+      );
+    }
+
+    const rawPct = body.reviewDiscountPercent;
+    const reviewDiscountPercent =
+      rawPct !== undefined && rawPct !== "" && rawPct !== null
+        ? Number(rawPct)
+        : Number.NaN;
     if (
       !Number.isFinite(reviewDiscountPercent) ||
       reviewDiscountPercent < 0 ||
@@ -37,17 +68,28 @@ export async function PUT(request: Request) {
       );
     }
 
+    const instagramUrl = String(body.instagramUrl || "").trim();
+    const googleReviewUrl = String(body.googleReviewUrl || "").trim();
+    if (!isSafeHttpUrl(instagramUrl) || !isSafeHttpUrl(googleReviewUrl)) {
+      return NextResponse.json(
+        { error: "Instagram and Google Review URLs must start with http:// or https://." },
+        { status: 400 }
+      );
+    }
+
     const updated = await Settings.findOneAndUpdate(
       { key: "default" },
       {
         $set: {
-          hotelName: String(body.hotelName || "Saffron & Stone Bistro").trim(),
-          tagline: String(body.tagline || "").trim(),
-          currencyCode: String(body.currencyCode || "INR").trim().toUpperCase(),
-          currencySymbol: String(body.currencySymbol || "₹").trim(),
+          hotelName,
+          tagline: String(body.tagline || "")
+            .trim()
+            .slice(0, 140),
+          currencyCode,
+          currencySymbol,
           reviewDiscountPercent,
-          instagramUrl: String(body.instagramUrl || "").trim(),
-          googleReviewUrl: String(body.googleReviewUrl || "").trim(),
+          instagramUrl,
+          googleReviewUrl,
         },
       },
       { new: true, upsert: true }

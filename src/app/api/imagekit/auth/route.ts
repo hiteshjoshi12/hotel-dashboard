@@ -7,6 +7,7 @@ import {
 import { ensureSeeded } from "@/lib/seed";
 import { Order } from "@/models/Order";
 import { Review } from "@/models/Review";
+import { isValidObjectId } from "@/lib/validation";
 
 export async function GET(request: Request) {
   try {
@@ -29,18 +30,24 @@ export async function GET(request: Request) {
       if ("error" in auth) return auth.error;
     } else {
       const orderId = String(searchParams.get("orderId") || "").trim();
-      if (!orderId) {
+      if (!orderId || !isValidObjectId(orderId)) {
         return NextResponse.json(
-          { error: "Order reference is required for review uploads." },
+          { error: "Valid order reference is required for review uploads." },
           { status: 400 }
         );
       }
       await ensureSeeded();
-      const orderExists = await Order.exists({ _id: orderId });
-      if (!orderExists) {
+      const order = await Order.findById(orderId).select("status").lean();
+      if (!order) {
         return NextResponse.json(
           { error: "Order not found." },
           { status: 404 }
+        );
+      }
+      if (order.status === "cancelled") {
+        return NextResponse.json(
+          { error: "Reviews cannot be submitted for cancelled orders." },
+          { status: 400 }
         );
       }
       const existingReview = await Review.exists({ orderId });

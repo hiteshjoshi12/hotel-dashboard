@@ -3,9 +3,23 @@ import { ensureSeeded } from "@/lib/seed";
 import { Review } from "@/models/Review";
 import { Order } from "@/models/Order";
 import { requireRole } from "@/lib/api-auth";
-import { uploadBufferToImageKit } from "@/lib/imagekit";
+import {
+  getImageKitConfig,
+  uploadBufferToImageKit,
+} from "@/lib/imagekit";
+import {
+  isSafeHttpUrl,
+  isValidObjectId,
+  parseJsonBody,
+} from "@/lib/validation";
 
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
+
+function parseRating(val: unknown): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 5;
+  return Math.min(5, Math.max(1, Math.round(num)));
+}
 
 export async function GET(request: Request) {
   const auth = await requireRole(["admin"]);
@@ -42,25 +56,44 @@ export async function POST(request: Request) {
     let mediaType: "image" | "video" = "image";
 
     if (contentType.includes("application/json")) {
-      const body = await request.json();
+      const parsed = await parseJsonBody<Record<string, unknown>>(request);
+      if ("error" in parsed) return parsed.error;
+      const body = parsed.data;
+
       orderId = String(body.orderId || "").trim();
-      rating = Math.min(5, Math.max(1, Number(body.rating || 5)));
-      comment = String(body.comment || "").trim();
+      rating = parseRating(body.rating);
+      comment = String(body.comment || "")
+        .trim()
+        .slice(0, 600);
       mediaUrl = String(body.mediaUrl || "").trim();
       mediaFileId = String(body.mediaFileId || "").trim();
       mediaType = body.mediaType === "video" ? "video" : "image";
 
-      if (!mediaUrl.startsWith("https://")) {
+      if (!mediaUrl.startsWith("https://") || !isSafeHttpUrl(mediaUrl)) {
         return NextResponse.json(
           { error: "Valid uploaded media URL is required." },
           { status: 400 }
         );
       }
+
+      try {
+        const { urlEndpoint } = getImageKitConfig();
+        if (!mediaUrl.startsWith(`${urlEndpoint}/`)) {
+          return NextResponse.json(
+            { error: "Media must be uploaded via ImageKit." },
+            { status: 400 }
+          );
+        }
+      } catch {
+        // If ImageKit env isn't configured, https URL check still applies
+      }
     } else {
       const formData = await request.formData();
       orderId = String(formData.get("orderId") || "").trim();
-      rating = Math.min(5, Math.max(1, Number(formData.get("rating") || 5)));
-      comment = String(formData.get("comment") || "").trim();
+      rating = parseRating(formData.get("rating"));
+      comment = String(formData.get("comment") || "")
+        .trim()
+        .slice(0, 600);
       const file = formData.get("file");
 
       if (!(file instanceof File) || file.size === 0) {
@@ -98,9 +131,9 @@ export async function POST(request: Request) {
       mediaFileId = uploaded.fileId;
     }
 
-    if (!orderId) {
+    if (!orderId || !isValidObjectId(orderId)) {
       return NextResponse.json(
-        { error: "Order reference is required." },
+        { error: "Valid order reference is required." },
         { status: 400 }
       );
     }
@@ -108,6 +141,12 @@ export async function POST(request: Request) {
     const order = await Order.findById(orderId);
     if (!order) {
       return NextResponse.json({ error: "Order not found." }, { status: 404 });
+    }
+    if (order.status === "cancelled") {
+      return NextResponse.json(
+        { error: "Reviews cannot be submitted for cancelled orders." },
+        { status: 400 }
+      );
     }
 
     const existing = await Review.findOne({ orderId: order._id }).lean();

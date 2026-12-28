@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
 import { User } from "@/models/User";
 import { requireRole } from "@/lib/api-auth";
+import { isValidObjectId, parseJsonBody } from "@/lib/validation";
 
 export async function PATCH(
   request: Request,
@@ -13,7 +14,13 @@ export async function PATCH(
   try {
     await ensureSeeded();
     const { id } = await context.params;
-    const body = await request.json();
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    const parsed = await parseJsonBody<Record<string, unknown>>(request);
+    if ("error" in parsed) return parsed.error;
+    const body = parsed.data;
 
     if (id === auth.session.userId && body.active === false) {
       return NextResponse.json(
@@ -25,8 +32,16 @@ export async function PATCH(
     const update: Record<string, unknown> = {};
     if (typeof body.active === "boolean") update.active = body.active;
     if (body.role === "admin" || body.role === "staff") update.role = body.role;
-    if (typeof body.name === "string" && body.name.trim())
-      update.name = body.name.trim();
+    if (typeof body.name === "string") {
+      const name = body.name.trim().slice(0, 80);
+      if (name.length < 2) {
+        return NextResponse.json(
+          { error: "Name must be at least 2 characters." },
+          { status: 400 }
+        );
+      }
+      update.name = name;
+    }
 
     const user = await User.findByIdAndUpdate(
       id,

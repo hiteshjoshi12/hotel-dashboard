@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
 import { Table } from "@/models/Table";
 import { requireRole } from "@/lib/api-auth";
+import { parseJsonBody } from "@/lib/validation";
 
 export async function GET(request: Request) {
   try {
@@ -27,14 +28,29 @@ export async function POST(request: Request) {
 
   try {
     await ensureSeeded();
-    const body = await request.json();
-    const tableNumber = Number(body.tableNumber);
-    const capacity = Number(body.capacity || 4);
-    const label = String(body.label || "Main Hall").trim();
+    const parsed = await parseJsonBody<Record<string, unknown>>(request);
+    if ("error" in parsed) return parsed.error;
+    const body = parsed.data;
 
-    if (!Number.isInteger(tableNumber) || tableNumber < 1) {
+    const tableNumber = Number(body.tableNumber);
+    const capacity =
+      body.capacity !== undefined && body.capacity !== ""
+        ? Number(body.capacity)
+        : 4;
+    const label = String(body.label || "Main Hall")
+      .trim()
+      .slice(0, 60);
+
+    if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 500) {
       return NextResponse.json(
-        { error: "Valid positive table number is required." },
+        { error: "Valid table number (1-500) is required." },
+        { status: 400 }
+      );
+    }
+
+    if (!Number.isInteger(capacity) || capacity < 1 || capacity > 30) {
+      return NextResponse.json(
+        { error: "Seating capacity must be between 1 and 30." },
         { status: 400 }
       );
     }
@@ -49,8 +65,8 @@ export async function POST(request: Request) {
 
     const table = await Table.create({
       tableNumber,
-      label,
-      capacity: Number.isInteger(capacity) && capacity > 0 ? capacity : 4,
+      label: label || "Main Hall",
+      capacity,
       active: body.active !== false,
     });
 

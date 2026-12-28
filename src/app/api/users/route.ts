@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { ensureSeeded } from "@/lib/seed";
 import { User } from "@/models/User";
 import { requireRole } from "@/lib/api-auth";
+import { isValidEmail, parseJsonBody } from "@/lib/validation";
 
 export async function GET() {
   const auth = await requireRole(["admin"]);
@@ -30,15 +31,29 @@ export async function POST(request: Request) {
 
   try {
     await ensureSeeded();
-    const body = await request.json();
-    const name = String(body.name || "").trim();
-    const email = String(body.email || "").trim().toLowerCase();
+    const parsed = await parseJsonBody<Record<string, unknown>>(request);
+    if ("error" in parsed) return parsed.error;
+    const body = parsed.data;
+
+    const name = String(body.name || "")
+      .trim()
+      .slice(0, 80);
+    const email = String(body.email || "")
+      .trim()
+      .toLowerCase();
     const password = String(body.password || "");
     const role = body.role === "admin" ? "admin" : "staff";
 
-    if (!name || !email || password.length < 6) {
+    if (name.length < 2 || !isValidEmail(email)) {
       return NextResponse.json(
-        { error: "Name, email, and password (min 6 chars) are required." },
+        { error: "Valid name and email address are required." },
+        { status: 400 }
+      );
+    }
+
+    if (password.length < 6 || password.length > 128) {
+      return NextResponse.json(
+        { error: "Password must be between 6 and 128 characters." },
         { status: 400 }
       );
     }

@@ -4,6 +4,7 @@ import { Review } from "@/models/Review";
 import { Order } from "@/models/Order";
 import { Settings } from "@/models/Settings";
 import { requireRole } from "@/lib/api-auth";
+import { isValidObjectId, parseJsonBody } from "@/lib/validation";
 
 export async function PATCH(
   request: Request,
@@ -15,9 +16,15 @@ export async function PATCH(
   try {
     await ensureSeeded();
     const { id } = await context.params;
-    const body = await request.json();
-    const action = body.action as "approve" | "reject";
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: "Review not found" }, { status: 404 });
+    }
 
+    const parsed = await parseJsonBody<Record<string, unknown>>(request);
+    if ("error" in parsed) return parsed.error;
+    const body = parsed.data;
+
+    const action = body.action;
     if (action !== "approve" && action !== "reject") {
       return NextResponse.json(
         { error: "Action must be approve or reject." },
@@ -39,12 +46,27 @@ export async function PATCH(
     }
 
     if (action === "approve") {
+      if (order.status === "cancelled") {
+        return NextResponse.json(
+          { error: "Cannot apply discount to a cancelled order." },
+          { status: 400 }
+        );
+      }
+
       const settings = await Settings.findOne({ key: "default" }).lean();
       const defaultPct = settings?.reviewDiscountPercent ?? 5;
-      const pct =
-        body.discountPercent !== undefined
-          ? Math.min(100, Math.max(0, Number(body.discountPercent)))
-          : defaultPct;
+
+      let pct = defaultPct;
+      if (body.discountPercent !== undefined && body.discountPercent !== "") {
+        const candidate = Number(body.discountPercent);
+        if (!Number.isFinite(candidate) || candidate < 0 || candidate > 100) {
+          return NextResponse.json(
+            { error: "Discount percentage must be between 0 and 100." },
+            { status: 400 }
+          );
+        }
+        pct = candidate;
+      }
 
       const discountAmount = Math.round((order.subtotal * pct) / 100);
       const finalTotal = Math.max(0, order.subtotal - discountAmount);

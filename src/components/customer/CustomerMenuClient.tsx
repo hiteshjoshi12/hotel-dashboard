@@ -110,7 +110,7 @@ export function CustomerMenuClient({
 
   const updateQty = (id: string, delta: number) => {
     setCart((prev) => {
-      const nextQty = (prev[id] || 0) + delta;
+      const nextQty = Math.min(50, (prev[id] || 0) + delta);
       if (nextQty <= 0) {
         const copy = { ...prev };
         delete copy[id];
@@ -125,12 +125,17 @@ export function CustomerMenuClient({
     if (cartEntries.length === 0) return;
 
     const tbl = Number(tableNumber);
-    if (!Number.isInteger(tbl) || tbl < 1) {
-      toast("Please select your table number.", "error");
+    if (!Number.isInteger(tbl) || tbl < 1 || tbl > 500) {
+      toast("Please select a valid table number.", "error");
       return;
     }
-    if (!customerName.trim() || !customerPhone.trim()) {
-      toast("Please enter your name and phone number.", "error");
+    if (customerName.trim().length < 2) {
+      toast("Please enter your name (at least 2 characters).", "error");
+      return;
+    }
+    const phoneDigits = customerPhone.replace(/\D/g, "");
+    if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+      toast("Please enter a valid phone number (7-15 digits).", "error");
       return;
     }
 

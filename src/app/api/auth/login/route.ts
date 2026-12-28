@@ -3,17 +3,23 @@ import bcrypt from "bcryptjs";
 import { ensureSeeded } from "@/lib/seed";
 import { User } from "@/models/User";
 import { SESSION_COOKIE_NAME, signSessionToken } from "@/lib/auth";
+import { isValidEmail, parseJsonBody } from "@/lib/validation";
 
 export async function POST(request: Request) {
   try {
     await ensureSeeded();
-    const body = await request.json();
-    const email = String(body.email || "").trim().toLowerCase();
+    const parsed = await parseJsonBody<Record<string, unknown>>(request);
+    if ("error" in parsed) return parsed.error;
+    const body = parsed.data;
+
+    const email = String(body.email || "")
+      .trim()
+      .toLowerCase();
     const password = String(body.password || "");
 
-    if (!email || !password) {
+    if (!email || !isValidEmail(email) || !password) {
       return NextResponse.json(
-        { error: "Email and password are required." },
+        { error: "Valid email and password are required." },
         { status: 400 }
       );
     }

@@ -4,6 +4,7 @@ import { Order, type OrderStatus } from "@/models/Order";
 import { Review } from "@/models/Review";
 import { getSession } from "@/lib/auth";
 import { requireRole } from "@/lib/api-auth";
+import { isValidObjectId, parseJsonBody } from "@/lib/validation";
 
 const STAFF_ALLOWED_STATUSES: OrderStatus[] = [
   "pending",
@@ -33,6 +34,10 @@ export async function GET(
   try {
     await ensureSeeded();
     const { id } = await context.params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+
     const session = await getSession();
 
     const order = await Order.findById(id).lean();
@@ -84,12 +89,29 @@ export async function PATCH(
   try {
     await ensureSeeded();
     const { id } = await context.params;
-    const body = await request.json();
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+
+    const parsed = await parseJsonBody<Record<string, unknown>>(request);
+    if ("error" in parsed) return parsed.error;
+    const body = parsed.data;
+
     const isAdmin = auth.session.role === "admin";
 
     const order = await Order.findById(id);
     if (!order) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+
+    if (
+      !isAdmin &&
+      (order.status === "paid" || order.status === "cancelled")
+    ) {
+      return NextResponse.json(
+        { error: `Order is already ${order.status} and cannot be modified.` },
+        { status: 403 }
+      );
     }
 
     if (typeof body.status === "string") {
@@ -107,10 +129,16 @@ export async function PATCH(
     if (isAdmin) {
       if (body.tableNumber !== undefined) {
         const tbl = Number(body.tableNumber);
-        if (Number.isInteger(tbl) && tbl > 0) order.tableNumber = tbl;
+        if (!Number.isInteger(tbl) || tbl < 1 || tbl > 500) {
+          return NextResponse.json(
+            { error: "Valid table number (1-500) is required." },
+            { status: 400 }
+          );
+        }
+        order.tableNumber = tbl;
       }
       if (typeof body.notes === "string") {
-        order.notes = body.notes.trim();
+        order.notes = body.notes.trim().slice(0, 400);
       }
     }
 
@@ -135,6 +163,10 @@ export async function DELETE(
   try {
     await ensureSeeded();
     const { id } = await context.params;
+    if (!isValidObjectId(id)) {
+      return NextResponse.json({ error: "Order not found" }, { status: 404 });
+    }
+
     const deleted = await Order.findByIdAndDelete(id).lean();
     if (!deleted) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 });

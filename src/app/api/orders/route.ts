@@ -2,8 +2,14 @@ import { NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
 import { Order } from "@/models/Order";
 import { MenuItem } from "@/models/MenuItem";
+import { Table } from "@/models/Table";
 import { getSession } from "@/lib/auth";
 import { requireRole } from "@/lib/api-auth";
+import {
+  isValidObjectId,
+  isValidPhone,
+  parseJsonBody,
+} from "@/lib/validation";
 
 async function generateOrderNumber(): Promise<string> {
   const count = await Order.countDocuments();
@@ -36,7 +42,7 @@ export async function GET(request: Request) {
 
     if (tableParam) {
       const tbl = Number(tableParam);
-      if (Number.isInteger(tbl)) filter.tableNumber = tbl;
+      if (Number.isInteger(tbl) && tbl > 0) filter.tableNumber = tbl;
     }
 
     const orders = await Order.find(filter)
@@ -56,19 +62,34 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     await ensureSeeded();
-    const body = await request.json();
+    const parsed = await parseJsonBody<Record<string, unknown>>(request);
+    if ("error" in parsed) return parsed.error;
+    const body = parsed.data;
+
     const session = await getSession();
     const isAdmin = session?.role === "admin";
-
     const source =
       body.source === "admin" && isAdmin ? "admin" : "customer_qr";
 
     const tableNumber = Number(body.tableNumber);
-    if (!Number.isInteger(tableNumber) || tableNumber < 1) {
+    if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 500) {
       return NextResponse.json(
-        { error: "Please select a valid table number." },
+        { error: "Please select a valid table number (1-500)." },
         { status: 400 }
       );
+    }
+
+    if (source === "customer_qr") {
+      const totalActiveTables = await Table.countDocuments({ active: true });
+      if (totalActiveTables > 0) {
+        const tableActive = await Table.exists({ tableNumber, active: true });
+        if (!tableActive) {
+          return NextResponse.json(
+            { error: `Table ${tableNumber} is currently unavailable.` },
+            { status: 400 }
+          );
+        }
+      }
     }
 
     const rawItems = Array.isArray(body.items) ? body.items : [];
@@ -79,7 +100,29 @@ export async function POST(request: Request) {
       );
     }
 
-    const menuIds = rawItems.map((i: { menuItemId: string }) => i.menuItemId);
+    const qtyById = new Map<string, number>();
+    for (const entry of rawItems as Array<{
+      menuItemId?: unknown;
+      quantity?: unknown;
+    }>) {
+      const id = String(entry?.menuItemId || "").trim();
+      if (!isValidObjectId(id)) {
+        return NextResponse.json(
+          { error: "Invalid menu item reference." },
+          { status: 400 }
+        );
+      }
+      const qty = Number(entry?.quantity);
+      if (!Number.isInteger(qty) || qty < 1 || qty > 50) {
+        return NextResponse.json(
+          { error: "Item quantity must be between 1 and 50." },
+          { status: 400 }
+        );
+      }
+      qtyById.set(id, Math.min(50, (qtyById.get(id) || 0) + qty));
+    }
+
+    const menuIds = Array.from(qtyById.keys());
     const dbItems = await MenuItem.find({ _id: { $in: menuIds } }).lean();
     const menuMap = new Map(dbItems.map((m) => [m._id.toString(), m]));
 
@@ -91,10 +134,14 @@ export async function POST(request: Request) {
       dietary: "veg" | "non-veg" | "vegan";
     }> = [];
 
-    for (const entry of rawItems) {
-      const dbItem = menuMap.get(String(entry.menuItemId));
-      const qty = Math.max(1, Math.floor(Number(entry.quantity || 1)));
-      if (!dbItem) continue;
+    for (const [id, qty] of qtyById.entries()) {
+      const dbItem = menuMap.get(id);
+      if (!dbItem) {
+        return NextResponse.json(
+          { error: "One or more selected menu items no longer exist." },
+          { status: 400 }
+        );
+      }
       if (!isAdmin && !dbItem.available) {
         return NextResponse.json(
           { error: `${dbItem.name} is currently unavailable.` },
@@ -110,20 +157,36 @@ export async function POST(request: Request) {
       });
     }
 
-    if (normalizedItems.length === 0) {
-      return NextResponse.json(
-        { error: "No valid menu items found in your order." },
-        { status: 400 }
-      );
-    }
+    const notes = String(body.notes || "")
+      .trim()
+      .slice(0, 400);
 
-    // Admin can append items to an existing active order
+    // Admin can append items to an existing open order
     if (isAdmin && body.appendOrderId) {
-      const existingOrder = await Order.findById(body.appendOrderId);
+      const appendId = String(body.appendOrderId).trim();
+      if (!isValidObjectId(appendId)) {
+        return NextResponse.json(
+          { error: "Invalid target order ID." },
+          { status: 400 }
+        );
+      }
+
+      const existingOrder = await Order.findById(appendId);
       if (!existingOrder) {
         return NextResponse.json(
           { error: "Target order not found." },
           { status: 404 }
+        );
+      }
+      if (
+        existingOrder.status === "paid" ||
+        existingOrder.status === "cancelled"
+      ) {
+        return NextResponse.json(
+          {
+            error: `Cannot add items to an order that is already ${existingOrder.status}.`,
+          },
+          { status: 400 }
         );
       }
 
@@ -150,10 +213,10 @@ export async function POST(request: Request) {
       existingOrder.subtotal = subtotal;
       existingOrder.discountAmount = discountAmount;
       existingOrder.finalTotal = Math.max(0, subtotal - discountAmount);
-      if (typeof body.notes === "string" && body.notes.trim()) {
+      if (notes) {
         existingOrder.notes = existingOrder.notes
-          ? `${existingOrder.notes} | ${body.notes.trim()}`
-          : body.notes.trim();
+          ? `${existingOrder.notes} | ${notes}`.slice(0, 400)
+          : notes;
       }
       await existingOrder.save();
 
@@ -167,11 +230,19 @@ export async function POST(request: Request) {
       String(body.customerPhone || "").trim() ||
       (source === "admin" ? "Walk-in" : "");
 
-    if (!customerName || !customerPhone) {
-      return NextResponse.json(
-        { error: "Customer name and phone number are required." },
-        { status: 400 }
-      );
+    if (source === "customer_qr") {
+      if (customerName.length < 2 || customerName.length > 80) {
+        return NextResponse.json(
+          { error: "Please enter a valid name (2-80 characters)." },
+          { status: 400 }
+        );
+      }
+      if (!isValidPhone(customerPhone)) {
+        return NextResponse.json(
+          { error: "Please enter a valid phone number (7-15 digits)." },
+          { status: 400 }
+        );
+      }
     }
 
     const subtotal = normalizedItems.reduce(
@@ -184,9 +255,9 @@ export async function POST(request: Request) {
     const order = await Order.create({
       orderNumber,
       tableNumber,
-      customerName,
-      customerPhone,
-      notes: String(body.notes || "").trim(),
+      customerName: customerName.slice(0, 80),
+      customerPhone: customerPhone.slice(0, 20),
+      notes,
       items: normalizedItems,
       subtotal,
       discountPercent: 0,
