@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/Badge";
 import { useToast } from "@/components/ui/ToastProvider";
 import { cn, formatCurrency } from "@/lib/format";
+import { uploadFileToImageKit } from "@/lib/upload-imagekit";
 import type { OrderDTO, OrderStatus, ReviewDTO, SettingsDTO } from "@/types";
 
 const STEPS: Array<{
@@ -101,15 +102,24 @@ export function OrderTrackerClient({
     }
     setUploading(true);
     try {
-      const formData = new FormData();
-      formData.append("orderId", order._id);
-      formData.append("rating", String(rating));
-      formData.append("comment", comment.trim());
-      formData.append("file", selectedFile);
+      const isVideo = selectedFile.type.startsWith("video/");
+      const uploaded = await uploadFileToImageKit({
+        file: selectedFile,
+        scope: isVideo ? "review_video" : "review_image",
+        orderId: order._id,
+      });
 
       const res = await fetch("/api/reviews", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order._id,
+          rating,
+          comment: comment.trim(),
+          mediaUrl: uploaded.url,
+          mediaFileId: uploaded.fileId,
+          mediaType: isVideo ? "video" : "image",
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -123,8 +133,13 @@ export function OrderTrackerClient({
         "Review uploaded. Waiting for admin approval to apply your discount.",
         "success"
       );
-    } catch {
-      toast("Network error while uploading review.", "error");
+    } catch (err) {
+      toast(
+        err instanceof Error
+          ? err.message
+          : "Network error while uploading review.",
+        "error"
+      );
     } finally {
       setUploading(false);
     }

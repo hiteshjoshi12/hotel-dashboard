@@ -1,18 +1,8 @@
 import { NextResponse } from "next/server";
-import { mkdir, writeFile } from "fs/promises";
-import path from "path";
-import crypto from "crypto";
 import { requireRole } from "@/lib/api-auth";
+import { uploadBufferToImageKit } from "@/lib/imagekit";
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
-
-const ALLOWED_IMAGE_EXT: Record<string, string> = {
-  "image/jpeg": ".jpg",
-  "image/jpg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-  "image/avif": ".avif",
-};
 
 export async function POST(request: Request) {
   const auth = await requireRole(["admin"]);
@@ -43,28 +33,25 @@ export async function POST(request: Request) {
       );
     }
 
-    const uploadDir = path.join(process.cwd(), "public", "uploads", "menu");
-    await mkdir(uploadDir, { recursive: true });
-
-    const originalExt = path.extname(file.name || "").toLowerCase();
-    const safeExt =
-      ALLOWED_IMAGE_EXT[file.type] ||
-      (originalExt && originalExt.length <= 5 ? originalExt : ".jpg");
-
-    const filename = `${crypto.randomUUID()}${safeExt}`;
-    const diskPath = path.join(uploadDir, filename);
-
     const buffer = Buffer.from(await file.arrayBuffer());
-    await writeFile(diskPath, buffer);
+    const uploaded = await uploadBufferToImageKit({
+      buffer,
+      fileName: file.name || `dish-${Date.now()}.jpg`,
+      mimeType: file.type,
+      scope: "menu",
+    });
 
     return NextResponse.json(
-      { imageUrl: `/uploads/menu/${filename}` },
+      { imageUrl: uploaded.url, fileId: uploaded.fileId },
       { status: 201 }
     );
   } catch (err) {
     console.error("POST /api/menu/upload error:", err);
     return NextResponse.json(
-      { error: "Failed to upload dish image." },
+      {
+        error:
+          err instanceof Error ? err.message : "Failed to upload dish image.",
+      },
       { status: 500 }
     );
   }

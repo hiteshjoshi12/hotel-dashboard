@@ -1,25 +1,11 @@
 import { NextResponse } from "next/server";
-import { mkdir, writeFile } from "fs/promises";
-import path from "path";
-import crypto from "crypto";
 import { ensureSeeded } from "@/lib/seed";
 import { Review } from "@/models/Review";
 import { Order } from "@/models/Order";
 import { requireRole } from "@/lib/api-auth";
+import { uploadBufferToImageKit } from "@/lib/imagekit";
 
 const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
-
-const ALLOWED_EXTENSIONS: Record<string, string> = {
-  "image/jpeg": ".jpg",
-  "image/jpg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-  "image/heic": ".heic",
-  "video/mp4": ".mp4",
-  "video/webm": ".webm",
-  "video/quicktime": ".mov",
-  "video/ogg": ".ogv",
-};
 
 export async function GET(request: Request) {
   const auth = await requireRole(["admin"]);
@@ -46,42 +32,75 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     await ensureSeeded();
-    const formData = await request.formData();
+    const contentType = request.headers.get("content-type") || "";
 
-    const orderId = String(formData.get("orderId") || "").trim();
-    const rating = Math.min(
-      5,
-      Math.max(1, Number(formData.get("rating") || 5))
-    );
-    const comment = String(formData.get("comment") || "").trim();
-    const file = formData.get("file");
+    let orderId = "";
+    let rating = 5;
+    let comment = "";
+    let mediaUrl = "";
+    let mediaFileId = "";
+    let mediaType: "image" | "video" = "image";
+
+    if (contentType.includes("application/json")) {
+      const body = await request.json();
+      orderId = String(body.orderId || "").trim();
+      rating = Math.min(5, Math.max(1, Number(body.rating || 5)));
+      comment = String(body.comment || "").trim();
+      mediaUrl = String(body.mediaUrl || "").trim();
+      mediaFileId = String(body.mediaFileId || "").trim();
+      mediaType = body.mediaType === "video" ? "video" : "image";
+
+      if (!mediaUrl.startsWith("https://")) {
+        return NextResponse.json(
+          { error: "Valid uploaded media URL is required." },
+          { status: 400 }
+        );
+      }
+    } else {
+      const formData = await request.formData();
+      orderId = String(formData.get("orderId") || "").trim();
+      rating = Math.min(5, Math.max(1, Number(formData.get("rating") || 5)));
+      comment = String(formData.get("comment") || "").trim();
+      const file = formData.get("file");
+
+      if (!(file instanceof File) || file.size === 0) {
+        return NextResponse.json(
+          { error: "Please upload an image or video for your review." },
+          { status: 400 }
+        );
+      }
+
+      if (file.size > MAX_FILE_SIZE_BYTES) {
+        return NextResponse.json(
+          { error: "File exceeds the 25 MB upload limit." },
+          { status: 400 }
+        );
+      }
+
+      const isImage = file.type.startsWith("image/");
+      const isVideo = file.type.startsWith("video/");
+      if (!isImage && !isVideo) {
+        return NextResponse.json(
+          { error: "Only image and video files are supported." },
+          { status: 400 }
+        );
+      }
+
+      mediaType = isVideo ? "video" : "image";
+      const buffer = Buffer.from(await file.arrayBuffer());
+      const uploaded = await uploadBufferToImageKit({
+        buffer,
+        fileName: file.name || `review-${Date.now()}`,
+        mimeType: file.type,
+        scope: isVideo ? "review_video" : "review_image",
+      });
+      mediaUrl = uploaded.url;
+      mediaFileId = uploaded.fileId;
+    }
 
     if (!orderId) {
       return NextResponse.json(
         { error: "Order reference is required." },
-        { status: 400 }
-      );
-    }
-
-    if (!(file instanceof File) || file.size === 0) {
-      return NextResponse.json(
-        { error: "Please upload an image or video for your review." },
-        { status: 400 }
-      );
-    }
-
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      return NextResponse.json(
-        { error: "File exceeds the 25 MB upload limit." },
-        { status: 400 }
-      );
-    }
-
-    const isImage = file.type.startsWith("image/");
-    const isVideo = file.type.startsWith("video/");
-    if (!isImage && !isVideo) {
-      return NextResponse.json(
-        { error: "Only image and video files are supported." },
         { status: 400 }
       );
     }
@@ -99,24 +118,6 @@ export async function POST(request: Request) {
       );
     }
 
-    const uploadDir = path.join(process.cwd(), "public", "uploads", "reviews");
-    await mkdir(uploadDir, { recursive: true });
-
-    const fallbackExt = isVideo ? ".mp4" : ".jpg";
-    const originalExt = path.extname(file.name || "").toLowerCase();
-    const safeExt =
-      ALLOWED_EXTENSIONS[file.type] ||
-      (originalExt && originalExt.length <= 5 ? originalExt : fallbackExt);
-
-    const filename = `${crypto.randomUUID()}${safeExt}`;
-    const diskPath = path.join(uploadDir, filename);
-
-    const buffer = Buffer.from(await file.arrayBuffer());
-    await writeFile(diskPath, buffer);
-
-    const mediaUrl = `/uploads/reviews/${filename}`;
-    const mediaType = isVideo ? "video" : "image";
-
     const review = await Review.create({
       orderId: order._id,
       orderNumber: order.orderNumber,
@@ -126,6 +127,7 @@ export async function POST(request: Request) {
       rating,
       comment,
       mediaUrl,
+      mediaFileId,
       mediaType,
       status: "pending",
       appliedDiscountPercent: 0,
@@ -138,7 +140,9 @@ export async function POST(request: Request) {
   } catch (err) {
     console.error("POST /api/reviews error:", err);
     return NextResponse.json(
-      { error: "Failed to upload review" },
+      {
+        error: err instanceof Error ? err.message : "Failed to upload review",
+      },
       { status: 500 }
     );
   }

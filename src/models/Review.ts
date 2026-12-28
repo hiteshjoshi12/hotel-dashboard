@@ -11,6 +11,7 @@ export interface IReview extends Document {
   rating: number;
   comment: string;
   mediaUrl: string;
+  mediaFileId: string;
   mediaType: "image" | "video";
   status: ReviewStatus;
   appliedDiscountPercent: number;
@@ -35,6 +36,7 @@ const ReviewSchema = new Schema<IReview>(
     rating: { type: Number, default: 5, min: 1, max: 5 },
     comment: { type: String, default: "", trim: true },
     mediaUrl: { type: String, required: true },
+    mediaFileId: { type: String, default: "" },
     mediaType: { type: String, enum: ["image", "video"], required: true },
     status: {
       type: String,

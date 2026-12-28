@@ -22,6 +22,7 @@ import { DishImage } from "@/components/ui/DishImage";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/ToastProvider";
 import { cn, formatCurrency } from "@/lib/format";
+import { uploadFileToImageKit } from "@/lib/upload-imagekit";
 import type { DietaryType, MenuItemDTO, SettingsDTO } from "@/types";
 
 const PRESET_CATEGORIES = [
@@ -111,23 +112,27 @@ export function AdminMenuClient({
   async function handleImageFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast("Please choose an image file.", "error");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast("Dish image must be under 10 MB.", "error");
+      return;
+    }
     setUploadingImage(true);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const res = await fetch("/api/menu/upload", {
-        method: "POST",
-        body: formData,
+      const uploaded = await uploadFileToImageKit({
+        file,
+        scope: "menu",
       });
-      const data = await res.json();
-      if (!res.ok) {
-        toast(data.error || "Image upload failed.", "error");
-        return;
-      }
-      setImageUrl(data.imageUrl);
-      toast("Dish photo uploaded.", "success");
-    } catch {
-      toast("Network error while uploading image.", "error");
+      setImageUrl(uploaded.url);
+      toast("Dish photo uploaded to ImageKit.", "success");
+    } catch (err) {
+      toast(
+        err instanceof Error ? err.message : "Image upload failed.",
+        "error"
+      );
     } finally {
       setUploadingImage(false);
     }
