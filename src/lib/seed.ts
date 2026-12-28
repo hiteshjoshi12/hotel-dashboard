@@ -10,6 +10,153 @@ declare global {
   var seedPromise: Promise<void> | undefined;
 }
 
+const DEFAULT_MENU_ITEMS = [
+  {
+    name: "Smoked Paneer Tikka",
+    description:
+      "Char-grilled cottage cheese marinated in hung curd, Kashmiri chilli, and roasted ajwain.",
+    category: "Starters",
+    price: 340,
+    dietary: "veg" as const,
+    prepTimeMins: 15,
+    imageUrl: "https://www.themealdb.com/images/media/meals/xxpqsy1511452222.jpg",
+    available: true,
+    featured: true,
+  },
+  {
+    name: "Crispy Lotus Stem Honey Chilli",
+    description:
+      "Crisp sliced lotus stem tossed with toasted sesame, spring onion, and wildflower glaze.",
+    category: "Starters",
+    price: 310,
+    dietary: "vegan" as const,
+    prepTimeMins: 12,
+    imageUrl: "https://www.themealdb.com/images/media/meals/3m8yae1763257951.jpg",
+    available: true,
+    featured: false,
+  },
+  {
+    name: "Malabar Pepper Chicken",
+    description:
+      "Slow-roasted boneless chicken finished with Tellicherry black pepper and curry leaves.",
+    category: "Starters",
+    price: 390,
+    dietary: "non-veg" as const,
+    prepTimeMins: 18,
+    imageUrl: "https://www.themealdb.com/images/media/meals/qptpvt1487339892.jpg",
+    available: true,
+    featured: true,
+  },
+  {
+    name: "24-Hour Dal Makhani",
+    description:
+      "Black urad lentils simmered overnight with vine-ripened tomato puree and cultured butter.",
+    category: "Main Course",
+    price: 420,
+    dietary: "veg" as const,
+    prepTimeMins: 20,
+    imageUrl: "https://www.themealdb.com/images/media/meals/wuxrtu1483564410.jpg",
+    available: true,
+    featured: true,
+  },
+  {
+    name: "Awadhi Paneer Lababdar",
+    description:
+      "Soft paneer cubes in a velvety cashew-tomato reduction infused with green cardamom.",
+    category: "Main Course",
+    price: 440,
+    dietary: "veg" as const,
+    prepTimeMins: 18,
+    imageUrl: "https://www.themealdb.com/images/media/meals/urtpqw1487341253.jpg",
+    available: true,
+    featured: false,
+  },
+  {
+    name: "Old Delhi Butter Chicken",
+    description:
+      "Tandoor-roasted chicken tikka simmered in silky fenugreek and tomato makhani gravy.",
+    category: "Main Course",
+    price: 495,
+    dietary: "non-veg" as const,
+    prepTimeMins: 22,
+    imageUrl: "https://www.themealdb.com/images/media/meals/wyxwsp1486979827.jpg",
+    available: true,
+    featured: true,
+  },
+  {
+    name: "Truffle Garlic Naan",
+    description:
+      "Hand-stretched leavened flatbread brushed with roasted garlic and white truffle oil.",
+    category: "Breads & Rice",
+    price: 135,
+    dietary: "veg" as const,
+    prepTimeMins: 8,
+    imageUrl: "https://www.themealdb.com/images/media/meals/5mfmh01780158856.jpg",
+    available: true,
+    featured: false,
+  },
+  {
+    name: "Subz Dum Biryani",
+    description:
+      "Aged basmati rice layered with seasonal vegetables, saffron milk, and caramelized shallots.",
+    category: "Breads & Rice",
+    price: 380,
+    dietary: "veg" as const,
+    prepTimeMins: 20,
+    imageUrl: "https://www.themealdb.com/images/media/meals/xrttsx1487339558.jpg",
+    available: true,
+    featured: false,
+  },
+  {
+    name: "Smoked Kokum Cooler",
+    description:
+      "House-infused kokum reduction shaken with crushed mint, roasted cumin, and sparkling water.",
+    category: "Beverages",
+    price: 165,
+    dietary: "vegan" as const,
+    prepTimeMins: 5,
+    imageUrl: "https://www.thecocktaildb.com/images/media/drink/vuquyv1468876052.jpg",
+    available: true,
+    featured: false,
+  },
+  {
+    name: "Artisanal Cold Brew Tonic",
+    description:
+      "Single-estate Chikmagalur cold brew poured over botanical tonic and fresh orange peel.",
+    category: "Beverages",
+    price: 195,
+    dietary: "vegan" as const,
+    prepTimeMins: 5,
+    imageUrl: "https://www.thecocktaildb.com/images/media/drink/ytprxy1454513855.jpg",
+    available: true,
+    featured: true,
+  },
+  {
+    name: "Saffron Pistachio Rasmalai",
+    description:
+      "Delicate poached milk dumplings steeped in chilled saffron-cardamom cream and crushed pistachios.",
+    category: "Desserts",
+    price: 230,
+    dietary: "veg" as const,
+    prepTimeMins: 8,
+    imageUrl: "https://www.themealdb.com/images/media/meals/xqqqtu1511637379.jpg",
+    available: true,
+    featured: true,
+  },
+  {
+    name: "Dark Chocolate Hazelnut Tart",
+    description:
+      "70% single-origin dark chocolate ganache in a crisp cocoa pastry shell with sea salt.",
+    category: "Desserts",
+    price: 280,
+    dietary: "veg" as const,
+    prepTimeMins: 10,
+    imageUrl: "https://www.themealdb.com/images/media/meals/tqtywx1468317395.jpg",
+    available: true,
+    featured: false,
+  },
+];
+
 export async function ensureSeeded(): Promise<void> {
   if (!global.seedPromise) {
     global.seedPromise = runSeed().catch((err) => {
@@ -76,144 +223,20 @@ async function runSeed(): Promise<void> {
     ]);
   }
 
-  // 4. Default Menu Items
+  // 4. Default Menu Items (or backfill sample photos where imageUrl is empty)
   const menuCount = await MenuItem.countDocuments();
   let createdMenu: Awaited<ReturnType<typeof MenuItem.insertMany>> = [];
   if (menuCount === 0) {
-    createdMenu = await MenuItem.insertMany([
-      {
-        name: "Smoked Paneer Tikka",
-        description:
-          "Char-grilled cottage cheese marinated in hung curd, Kashmiri chilli, and roasted ajwain.",
-        category: "Starters",
-        price: 340,
-        dietary: "veg",
-        prepTimeMins: 15,
-        available: true,
-        featured: true,
-      },
-      {
-        name: "Crispy Lotus Stem Honey Chilli",
-        description:
-          "Crisp sliced lotus stem tossed with toasted sesame, spring onion, and wildflower glaze.",
-        category: "Starters",
-        price: 310,
-        dietary: "vegan",
-        prepTimeMins: 12,
-        available: true,
-        featured: false,
-      },
-      {
-        name: "Malabar Pepper Chicken",
-        description:
-          "Slow-roasted boneless chicken finished with Tellicherry black pepper and curry leaves.",
-        category: "Starters",
-        price: 390,
-        dietary: "non-veg",
-        prepTimeMins: 18,
-        available: true,
-        featured: true,
-      },
-      {
-        name: "24-Hour Dal Makhani",
-        description:
-          "Black urad lentils simmered overnight with vine-ripened tomato puree and cultured butter.",
-        category: "Main Course",
-        price: 420,
-        dietary: "veg",
-        prepTimeMins: 20,
-        available: true,
-        featured: true,
-      },
-      {
-        name: "Awadhi Paneer Lababdar",
-        description:
-          "Soft paneer cubes in a velvety cashew-tomato reduction infused with green cardamom.",
-        category: "Main Course",
-        price: 440,
-        dietary: "veg",
-        prepTimeMins: 18,
-        available: true,
-        featured: false,
-      },
-      {
-        name: "Old Delhi Butter Chicken",
-        description:
-          "Tandoor-roasted chicken tikka simmered in silky fenugreek and tomato makhani gravy.",
-        category: "Main Course",
-        price: 495,
-        dietary: "non-veg",
-        prepTimeMins: 22,
-        available: true,
-        featured: true,
-      },
-      {
-        name: "Truffle Garlic Naan",
-        description:
-          "Hand-stretched leavened flatbread brushed with roasted garlic and white truffle oil.",
-        category: "Breads & Rice",
-        price: 135,
-        dietary: "veg",
-        prepTimeMins: 8,
-        available: true,
-        featured: false,
-      },
-      {
-        name: "Subz Dum Biryani",
-        description:
-          "Aged basmati rice layered with seasonal vegetables, saffron milk, and caramelized shallots.",
-        category: "Breads & Rice",
-        price: 380,
-        dietary: "veg",
-        prepTimeMins: 20,
-        available: true,
-        featured: false,
-      },
-      {
-        name: "Smoked Kokum Cooler",
-        description:
-          "House-infused kokum reduction shaken with crushed mint, roasted cumin, and sparkling water.",
-        category: "Beverages",
-        price: 165,
-        dietary: "vegan",
-        prepTimeMins: 5,
-        available: true,
-        featured: false,
-      },
-      {
-        name: "Artisanal Cold Brew Tonic",
-        description:
-          "Single-estate Chikmagalur cold brew poured over botanical tonic and fresh orange peel.",
-        category: "Beverages",
-        price: 195,
-        dietary: "vegan",
-        prepTimeMins: 5,
-        available: true,
-        featured: true,
-      },
-      {
-        name: "Saffron Pistachio Rasmalai",
-        description:
-          "Delicate poached milk dumplings steeped in chilled saffron-cardamom cream and crushed pistachios.",
-        category: "Desserts",
-        price: 230,
-        dietary: "veg",
-        prepTimeMins: 8,
-        available: true,
-        featured: true,
-      },
-      {
-        name: "Dark Chocolate Hazelnut Tart",
-        description:
-          "70% single-origin dark chocolate ganache in a crisp cocoa pastry shell with sea salt.",
-        category: "Desserts",
-        price: 280,
-        dietary: "veg",
-        prepTimeMins: 10,
-        available: true,
-        featured: false,
-      },
-    ]);
+    createdMenu = await MenuItem.insertMany(DEFAULT_MENU_ITEMS);
+  } else {
+    await Promise.all(
+      DEFAULT_MENU_ITEMS.map((item) =>
+        MenuItem.updateOne(
+          { name: item.name, $or: [{ imageUrl: "" }, { imageUrl: { $exists: false } }] },
+          { $set: { imageUrl: item.imageUrl } }
+        )
+      )
+    );
   }
 
   // 5. Sample initial orders if empty

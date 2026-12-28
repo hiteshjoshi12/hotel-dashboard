@@ -332,7 +332,9 @@ export function AdminOrdersClient({
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <select
+                    <Select
+                      size="sm"
+                      align="right"
                       value={order.status}
                       onChange={(e) =>
                         handleStatusChange(
@@ -340,14 +342,14 @@ export function AdminOrdersClient({
                           e.target.value as OrderStatus
                         )
                       }
-                      className="h-9 rounded-xl border border-[#D4DDD8] bg-white px-3 text-xs font-semibold text-slate-800 focus:border-[#065F46] focus:outline-none"
+                      className="min-w-[124px]"
                     >
                       {STATUS_OPTIONS.map((s) => (
                         <option key={s} value={s}>
                           {s.charAt(0).toUpperCase() + s.slice(1)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                     <button
                       type="button"
                       onClick={() => handleDeleteOrder(order._id)}

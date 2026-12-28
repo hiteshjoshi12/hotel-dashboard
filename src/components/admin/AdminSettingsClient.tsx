@@ -408,6 +408,7 @@ export function AdminSettingsClient({
           />
           <Select
             label="Role"
+            dropUp
             value={newRole}
             onChange={(e) => setNewRole(e.target.value as "staff" | "admin")}
           >
