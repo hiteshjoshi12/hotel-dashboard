@@ -163,7 +163,11 @@ export function AdminOverviewClient({
               return (
                 <Link
                   key={t._id}
-                  href={`/admin/orders?table=${t.tableNumber}&new=1`}
+                  href={
+                    isOccupied
+                      ? `/admin/orders?table=${t.tableNumber}&orderId=${tblOrders[0]._id}&new=1`
+                      : `/admin/orders?table=${t.tableNumber}&new=1`
+                  }
                   className={cn(
                     "flex flex-col justify-between rounded-2xl border p-3.5 transition-all duration-200 hover:-translate-y-0.5 sm:p-4",
                     isOccupied

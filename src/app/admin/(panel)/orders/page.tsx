@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ table?: string; new?: string }>;
+  searchParams: Promise<{ table?: string; orderId?: string; new?: string }>;
 }) {
   const sp = await searchParams;
   await ensureSeeded();
@@ -48,6 +48,7 @@ export default async function AdminOrdersPage({
       tables={tables}
       settings={settings}
       initialTableParam={sp.table ? Number(sp.table) : undefined}
+      initialOrderIdParam={sp.orderId}
       openNewOnLoad={sp.new === "1"}
     />
   );

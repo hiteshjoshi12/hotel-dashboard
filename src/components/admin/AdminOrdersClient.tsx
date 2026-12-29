@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Plus,
   Minus,
@@ -11,6 +11,8 @@ import {
   User,
   Phone,
   MapPin,
+  Receipt,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
@@ -38,12 +40,36 @@ const STATUS_OPTIONS: OrderStatus[] = [
   "cancelled",
 ];
 
+const ACTIVE_STATUSES: OrderStatus[] = [
+  "pending",
+  "preparing",
+  "ready",
+  "served",
+];
+
+function findActiveOrderId(
+  tableNum: number,
+  ordersList: OrderDTO[],
+  preferredOrderId?: string
+): string {
+  const active = ordersList.filter(
+    (o) =>
+      o.tableNumber === tableNum && ACTIVE_STATUSES.includes(o.status)
+  );
+  if (active.length === 0) return "";
+  if (preferredOrderId && active.some((o) => o._id === preferredOrderId)) {
+    return preferredOrderId;
+  }
+  return active[0]._id;
+}
+
 export function AdminOrdersClient({
   initialOrders,
   menuItems,
   tables,
   settings,
   initialTableParam,
+  initialOrderIdParam,
   openNewOnLoad,
 }: {
   initialOrders: OrderDTO[];
@@ -51,6 +77,7 @@ export function AdminOrdersClient({
   tables: TableDTO[];
   settings: SettingsDTO;
   initialTableParam?: number;
+  initialOrderIdParam?: string;
   openNewOnLoad?: boolean;
 }) {
   const { toast } = useToast();
@@ -59,15 +86,22 @@ export function AdminOrdersClient({
   const [search, setSearch] = useState("");
   const [refreshing, setRefreshing] = useState(false);
 
+  const initialPosTableStr = initialTableParam
+    ? String(initialTableParam)
+    : tables[0]
+      ? String(tables[0].tableNumber)
+      : "1";
+
   const [drawerOpen, setDrawerOpen] = useState(Boolean(openNewOnLoad));
-  const [posTable, setPosTable] = useState<string>(
-    initialTableParam
-      ? String(initialTableParam)
-      : tables[0]
-        ? String(tables[0].tableNumber)
-        : "1"
+  const [posTable, setPosTable] = useState<string>(initialPosTableStr);
+  const [appendOrderId, setAppendOrderId] = useState<string>(() =>
+    findActiveOrderId(
+      Number(initialPosTableStr),
+      initialOrders,
+      initialOrderIdParam
+    )
   );
-  const [appendOrderId, setAppendOrderId] = useState<string>("");
+  const [loadingTableOrder, setLoadingTableOrder] = useState(false);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [notes, setNotes] = useState("");
@@ -91,10 +125,66 @@ export function AdminOrdersClient({
     if (!Number.isInteger(tbl)) return [];
     return orders.filter(
       (o) =>
-        o.tableNumber === tbl &&
-        ["pending", "preparing", "ready", "served"].includes(o.status)
+        o.tableNumber === tbl && ACTIVE_STATUSES.includes(o.status)
     );
   }, [orders, posTable]);
+
+  const selectedActiveOrder = useMemo(
+    () =>
+      activeOrdersForSelectedTable.find((o) => o._id === appendOrderId) ||
+      activeOrdersForSelectedTable[0] ||
+      null,
+    [activeOrdersForSelectedTable, appendOrderId]
+  );
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const tbl = Number(posTable);
+    if (!Number.isInteger(tbl) || tbl < 1) return;
+
+    let cancelled = false;
+    async function syncActiveTableOrders() {
+      setLoadingTableOrder(true);
+      try {
+        const res = await fetch(
+          `/api/orders?tableNumber=${tbl}&activeOnly=true`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled || !Array.isArray(data.orders)) return;
+
+        const fetchedActive = data.orders as OrderDTO[];
+        setOrders((prev) => {
+          const map = new Map(prev.map((o) => [o._id, o]));
+          for (const fo of fetchedActive) {
+            map.set(fo._id, fo);
+          }
+          return Array.from(map.values()).sort(
+            (a, b) =>
+              new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+        });
+
+        setAppendOrderId((currentId) =>
+          findActiveOrderId(
+            tbl,
+            fetchedActive,
+            currentId || initialOrderIdParam
+          )
+        );
+      } catch {
+        // silent fallback to already-loaded orders
+      } finally {
+        if (!cancelled) setLoadingTableOrder(false);
+      }
+    }
+
+    syncActiveTableOrders();
+    return () => {
+      cancelled = true;
+    };
+  }, [drawerOpen, posTable, initialOrderIdParam]);
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -202,7 +292,7 @@ export function AdminOrdersClient({
           notes: notes.trim(),
           items: itemsPayload,
           source: "admin",
-          appendOrderId: appendOrderId || undefined,
+          appendOrderId: selectedActiveOrder?._id || undefined,
         }),
       });
       const data = await res.json();
@@ -212,7 +302,7 @@ export function AdminOrdersClient({
         return;
       }
 
-      if (appendOrderId) {
+      if (selectedActiveOrder) {
         setOrders((prev) =>
           prev.map((o) => (o._id === data.order._id ? data.order : o))
         );
@@ -226,7 +316,7 @@ export function AdminOrdersClient({
       setCustomerName("");
       setCustomerPhone("");
       setNotes("");
-      setAppendOrderId("");
+      setAppendOrderId(data.order._id);
       setDrawerOpen(false);
     } catch {
       toast("Network error.", "error");
@@ -253,7 +343,12 @@ export function AdminOrdersClient({
             <RefreshCw className="h-4 w-4" />
             <span className="hidden sm:inline">Refresh</span>
           </Button>
-          <Button onClick={() => setDrawerOpen(true)}>
+          <Button
+            onClick={() => {
+              setAppendOrderId(findActiveOrderId(Number(posTable), orders));
+              setDrawerOpen(true);
+            }}
+          >
             <Plus className="h-4 w-4" />
             <span>Add Order for Table</span>
           </Button>
@@ -436,16 +531,25 @@ export function AdminOrdersClient({
       <Drawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
-        title="Add Order from Admin Desk"
-        subtitle="Create a new table order or append dishes to an active table ticket"
+        title={
+          selectedActiveOrder
+            ? `Add Items to Table ${posTable}`
+            : `New Order for Table ${posTable}`
+        }
+        subtitle={
+          selectedActiveOrder
+            ? `Appending dishes to running order ${selectedActiveOrder.orderNumber}`
+            : "Table is vacant — create a brand-new order"
+        }
       >
         <form onSubmit={handleCreateAdminOrder} className="flex flex-col gap-4">
           <Select
             label="Table Number"
             value={posTable}
             onChange={(e) => {
-              setPosTable(e.target.value);
-              setAppendOrderId("");
+              const nextTbl = e.target.value;
+              setPosTable(nextTbl);
+              setAppendOrderId(findActiveOrderId(Number(nextTbl), orders));
             }}
             required
           >
@@ -460,22 +564,88 @@ export function AdminOrdersClient({
             )}
           </Select>
 
-          {activeOrdersForSelectedTable.length > 0 && (
-            <Select
-              label="Target Order"
-              value={appendOrderId}
-              onChange={(e) => setAppendOrderId(e.target.value)}
-            >
-              <option value="">Create a brand-new order</option>
-              {activeOrdersForSelectedTable.map((o) => (
-                <option key={o._id} value={o._id}>
-                  Append to {o.orderNumber} ({o.customerName})
-                </option>
-              ))}
-            </Select>
+          {loadingTableOrder && (
+            <div className="flex items-center gap-2 rounded-xl border border-[#DBE3DF] bg-[#F4F6F5] px-3.5 py-2.5 text-xs text-slate-600">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#065F46]" />
+              <span>Checking running order on Table {posTable}...</span>
+            </div>
           )}
 
-          {!appendOrderId && (
+          {selectedActiveOrder ? (
+            <div className="rounded-2xl border border-[#065F46]/30 bg-emerald-50/50 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Receipt className="h-4 w-4 text-[#065F46]" />
+                  <span className="font-mono-tabular text-xs font-bold text-slate-900">
+                    {selectedActiveOrder.orderNumber}
+                  </span>
+                </div>
+                <OrderStatusBadge status={selectedActiveOrder.status} />
+              </div>
+
+              <p className="mt-1.5 text-xs text-slate-600">
+                Guest:{" "}
+                <span className="font-semibold text-slate-900">
+                  {selectedActiveOrder.customerName}
+                </span>{" "}
+                ({selectedActiveOrder.customerPhone})
+              </p>
+
+              {activeOrdersForSelectedTable.length > 1 && (
+                <div className="mt-2.5">
+                  <Select
+                    label="Select Running Order"
+                    size="sm"
+                    value={selectedActiveOrder._id}
+                    onChange={(e) => setAppendOrderId(e.target.value)}
+                  >
+                    {activeOrdersForSelectedTable.map((o) => (
+                      <option key={o._id} value={o._id}>
+                        {o.orderNumber} — {o.customerName} (
+                        {formatCurrency(o.finalTotal, settings.currencySymbol)})
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
+
+              <div className="mt-3 border-t border-emerald-200/70 pt-2.5">
+                <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#065F46]">
+                  Currently Ordered Items
+                </p>
+                <ul className="flex flex-col gap-1 text-xs text-slate-700">
+                  {selectedActiveOrder.items.map((item, idx) => (
+                    <li
+                      key={`${item.menuItemId}-${idx}`}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="truncate">
+                        <span className="font-mono-tabular font-semibold text-slate-900">
+                          {item.quantity}x
+                        </span>{" "}
+                        {item.name}
+                      </span>
+                      <span className="font-mono-tabular shrink-0 font-medium text-slate-700">
+                        {formatCurrency(
+                          item.price * item.quantity,
+                          settings.currencySymbol
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="mt-2 flex items-center justify-between border-t border-emerald-200/70 pt-2 text-xs font-bold text-slate-900">
+                  <span>Current Running Bill</span>
+                  <span className="font-mono-tabular">
+                    {formatCurrency(
+                      selectedActiveOrder.finalTotal,
+                      settings.currencySymbol
+                    )}
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Input
                 label="Guest Name"
@@ -560,18 +730,45 @@ export function AdminOrdersClient({
             placeholder="Special kitchen instructions..."
           />
 
-          <div className="flex items-center justify-between rounded-xl border border-[#DBE3DF] bg-[#F4F6F5] px-4 py-3 text-sm font-bold text-slate-900">
-            <span className="flex items-center gap-1.5">
-              <MapPin className="h-4 w-4 text-[#065F46]" />
-              Table {posTable} Total
-            </span>
-            <span className="font-mono-tabular">
-              {formatCurrency(posTotal, settings.currencySymbol)}
-            </span>
+          <div className="flex flex-col gap-1.5 rounded-xl border border-[#DBE3DF] bg-[#F4F6F5] px-4 py-3 text-sm font-bold text-slate-900">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <MapPin className="h-4 w-4 text-[#065F46]" />
+                {selectedActiveOrder
+                  ? "New Items to Add"
+                  : `Table ${posTable} Total`}
+              </span>
+              <span className="font-mono-tabular">
+                {formatCurrency(posTotal, settings.currencySymbol)}
+              </span>
+            </div>
+            {selectedActiveOrder && posTotal > 0 && (
+              <div className="flex items-center justify-between border-t border-[#DBE3DF] pt-1.5 text-xs font-semibold text-[#065F46]">
+                <span>Updated Running Total</span>
+                <span className="font-mono-tabular">
+                  {(() => {
+                    const nextSubtotal = selectedActiveOrder.subtotal + posTotal;
+                    const nextDiscount =
+                      selectedActiveOrder.discountStatus === "approved"
+                        ? Math.round(
+                            (nextSubtotal * selectedActiveOrder.discountPercent) /
+                              100
+                          )
+                        : 0;
+                    return formatCurrency(
+                      Math.max(0, nextSubtotal - nextDiscount),
+                      settings.currencySymbol
+                    );
+                  })()}
+                </span>
+              </div>
+            )}
           </div>
 
           <Button type="submit" size="lg" loading={creating}>
-            {appendOrderId ? "Add Items to Existing Order" : "Submit Table Order"}
+            {selectedActiveOrder
+              ? `Add Items to ${selectedActiveOrder.orderNumber}`
+              : "Submit New Table Order"}
           </Button>
         </form>
       </Drawer>
