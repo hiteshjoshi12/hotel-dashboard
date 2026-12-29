@@ -7,6 +7,7 @@ import {
   QrCode,
   Download,
   ExternalLink,
+  Pencil,
   Trash2,
   Users,
 } from "lucide-react";
@@ -31,6 +32,7 @@ export function AdminTablesClient({
   const [origin, setOrigin] = useState("");
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingTable, setEditingTable] = useState<TableDTO | null>(null);
   const [tableNumber, setTableNumber] = useState("");
   const [label, setLabel] = useState("Main Hall");
   const [capacity, setCapacity] = useState("4");
@@ -61,31 +63,63 @@ export function AdminTablesClient({
     };
   }, [tables, origin]);
 
-  async function handleCreateTable(e: React.FormEvent) {
+  function openCreateModal() {
+    setEditingTable(null);
+    setTableNumber("");
+    setLabel("Main Hall");
+    setCapacity("4");
+    setModalOpen(true);
+  }
+
+  function openEditModal(t: TableDTO) {
+    setEditingTable(t);
+    setTableNumber(String(t.tableNumber));
+    setLabel(t.label);
+    setCapacity(String(t.capacity));
+    setModalOpen(true);
+  }
+
+  async function handleSaveTable(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
+
+    const payload = {
+      tableNumber: Number(tableNumber),
+      label: label.trim(),
+      capacity: Number(capacity || 4),
+    };
+
     try {
-      const res = await fetch("/api/tables", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          tableNumber: Number(tableNumber),
-          label: label.trim(),
-          capacity: Number(capacity || 4),
-        }),
-      });
+      const res = await fetch(
+        editingTable ? `/api/tables/${editingTable._id}` : "/api/tables",
+        {
+          method: editingTable ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
       const data = await res.json();
       if (!res.ok) {
-        toast(data.error || "Could not create table.", "error");
+        toast(data.error || "Could not save table.", "error");
         setSaving(false);
         return;
       }
-      setTables((prev) =>
-        [...prev, data.table].sort((a, b) => a.tableNumber - b.tableNumber)
-      );
-      setTableNumber("");
+
+      if (editingTable) {
+        setTables((prev) =>
+          prev
+            .map((row) => (row._id === editingTable._id ? data.table : row))
+            .sort((a, b) => a.tableNumber - b.tableNumber)
+        );
+        toast(`Table ${data.table.tableNumber} updated.`, "success");
+      } else {
+        setTables((prev) =>
+          [...prev, data.table].sort((a, b) => a.tableNumber - b.tableNumber)
+        );
+        toast(`Table ${data.table.tableNumber} added.`, "success");
+      }
+
       setModalOpen(false);
-      toast(`Table ${data.table.tableNumber} added.`, "success");
     } catch {
       toast("Network error.", "error");
     } finally {
@@ -143,7 +177,7 @@ export function AdminTablesClient({
             on scan
           </p>
         </div>
-        <Button onClick={() => setModalOpen(true)}>
+        <Button onClick={openCreateModal}>
           <Plus className="h-4 w-4" />
           <span>Add Table</span>
         </Button>
@@ -200,7 +234,7 @@ export function AdminTablesClient({
                   <span>{t.capacity} Seats</span>
                 </p>
 
-                <div className="mt-4 flex w-full items-center gap-2">
+                <div className="mt-4 flex w-full items-center gap-1.5">
                   <Button
                     variant="outline"
                     size="sm"
@@ -221,9 +255,17 @@ export function AdminTablesClient({
                   </a>
                   <button
                     type="button"
+                    onClick={() => openEditModal(t)}
+                    aria-label={`Edit Table ${t.tableNumber}`}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4DDD8] text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => deleteTable(t)}
                     aria-label={`Delete Table ${t.tableNumber}`}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#D4DDD8] text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4DDD8] text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -237,14 +279,23 @@ export function AdminTablesClient({
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title="Add Dining Table"
-        subtitle="Creates a table record and generates its QR menu link"
+        title={
+          editingTable
+            ? `Edit Table ${editingTable.tableNumber}`
+            : "Add Dining Table"
+        }
+        subtitle={
+          editingTable
+            ? "Update table number, section, or seating capacity (QR refreshes automatically)"
+            : "Creates a table record and generates its QR menu link"
+        }
       >
-        <form onSubmit={handleCreateTable} className="flex flex-col gap-4">
+        <form onSubmit={handleSaveTable} className="flex flex-col gap-4">
           <Input
             label="Table Number"
             type="number"
             min={1}
+            max={500}
             value={tableNumber}
             onChange={(e) => setTableNumber(e.target.value)}
             placeholder="e.g. 9"
@@ -264,6 +315,7 @@ export function AdminTablesClient({
             max={30}
             value={capacity}
             onChange={(e) => setCapacity(e.target.value)}
+            required
           />
           <div className="flex justify-end gap-2 pt-2">
             <Button
@@ -274,7 +326,7 @@ export function AdminTablesClient({
               Cancel
             </Button>
             <Button type="submit" loading={saving}>
-              Create Table
+              {editingTable ? "Save Changes" : "Create Table"}
             </Button>
           </div>
         </form>

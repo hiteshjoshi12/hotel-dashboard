@@ -23,6 +23,30 @@ export async function PATCH(
     const body = parsed.data;
 
     const update: Record<string, unknown> = {};
+    if (body.tableNumber !== undefined) {
+      const tableNumber = Number(body.tableNumber);
+      if (
+        !Number.isInteger(tableNumber) ||
+        tableNumber < 1 ||
+        tableNumber > 500
+      ) {
+        return NextResponse.json(
+          { error: "Valid table number (1-500) is required." },
+          { status: 400 }
+        );
+      }
+      const conflict = await Table.exists({
+        tableNumber,
+        _id: { $ne: id },
+      });
+      if (conflict) {
+        return NextResponse.json(
+          { error: `Table ${tableNumber} already exists.` },
+          { status: 409 }
+        );
+      }
+      update.tableNumber = tableNumber;
+    }
     if (typeof body.label === "string") {
       const label = body.label.trim().slice(0, 60);
       if (!label) {
