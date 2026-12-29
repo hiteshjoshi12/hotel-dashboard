@@ -33,6 +33,7 @@ export interface TableDTO {
   label: string;
   capacity: number;
   active: boolean;
+  occupied?: boolean;
 }
 
 export interface MenuItemDTO {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -50,6 +50,7 @@ export function CustomerMenuClient({
   const router = useRouter();
   const { toast } = useToast();
 
+  const [tablesState, setTablesState] = useState<TableDTO[]>(tables);
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [dietaryFilter, setDietaryFilter] = useState<"all" | DietaryType>("all");
   const [search, setSearch] = useState("");
@@ -70,6 +71,28 @@ export function CustomerMenuClient({
   const [customerPhone, setCustomerPhone] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!checkoutOpen) return;
+    let active = true;
+    fetch("/api/tables", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && Array.isArray(data.tables)) {
+          setTablesState(data.tables);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [checkoutOpen]);
+
+  const selectedTableInfo = useMemo(
+    () =>
+      tablesState.find((t) => String(t.tableNumber) === String(tableNumber)),
+    [tablesState, tableNumber]
+  );
 
   const categories = useMemo(() => {
     const unique = Array.from(new Set(items.map((i) => i.category)));
@@ -170,7 +193,12 @@ export function CustomerMenuClient({
         setSubmitting(false);
         return;
       }
-      toast(`Order ${data.order.orderNumber} sent to kitchen.`, "success");
+      toast(
+        data.appended
+          ? `Added items to your running order ${data.order.orderNumber}.`
+          : `Order ${data.order.orderNumber} sent to kitchen.`,
+        "success"
+      );
       router.push(`/order/${data.order._id}`);
     } catch {
       toast("Network error while placing order.", "error");
@@ -816,7 +844,7 @@ export function CustomerMenuClient({
             </div>
           )}
 
-          {tables.length > 0 ? (
+          {tablesState.length > 0 ? (
             <Select
               label="Table Number"
               value={tableNumber}
@@ -824,9 +852,10 @@ export function CustomerMenuClient({
               required
             >
               <option value="">Select your table</option>
-              {tables.map((t) => (
+              {tablesState.map((t) => (
                 <option key={t._id} value={String(t.tableNumber)}>
                   Table {t.tableNumber} — {t.label} ({t.capacity} seats)
+                  {t.occupied ? " · Occupied" : ""}
                 </option>
               ))}
             </Select>
@@ -841,6 +870,17 @@ export function CustomerMenuClient({
               leftIcon={<MapPin className="h-4 w-4" />}
               required
             />
+          )}
+
+          {selectedTableInfo?.occupied && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
+              <span className="font-semibold">
+                Table {selectedTableInfo.tableNumber} is currently occupied.
+              </span>{" "}
+              To add items to your running table order, enter the same phone
+              number used for the original order; otherwise please select your
+              own table.
+            </div>
           )}
 
           {cartEntries.length > 0 && (

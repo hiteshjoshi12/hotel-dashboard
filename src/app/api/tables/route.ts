@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
 import { Table } from "@/models/Table";
+import { Order } from "@/models/Order";
 import { requireRole } from "@/lib/api-auth";
 import { parseJsonBody } from "@/lib/validation";
 
@@ -11,8 +12,20 @@ export async function GET(request: Request) {
     const includeInactive = searchParams.get("all") === "true";
 
     const filter = includeInactive ? {} : { active: true };
-    const tables = await Table.find(filter).sort({ tableNumber: 1 }).lean();
-    return NextResponse.json({ tables });
+    const [tables, occupiedTableNumbers] = await Promise.all([
+      Table.find(filter).sort({ tableNumber: 1 }).lean(),
+      Order.distinct("tableNumber", {
+        status: { $in: ["pending", "preparing", "ready", "served"] },
+      }),
+    ]);
+
+    const occupiedSet = new Set<number>(occupiedTableNumbers);
+    const enrichedTables = tables.map((t) => ({
+      ...t,
+      occupied: occupiedSet.has(t.tableNumber),
+    }));
+
+    return NextResponse.json({ tables: enrichedTables });
   } catch (err) {
     console.error("GET /api/tables error:", err);
     return NextResponse.json(

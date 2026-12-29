@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
-import { Order } from "@/models/Order";
+import { Order, type IOrder, type IOrderItem } from "@/models/Order";
 import { MenuItem } from "@/models/MenuItem";
 import { Table } from "@/models/Table";
 import { getSession } from "@/lib/auth";
@@ -11,6 +11,8 @@ import {
   parseJsonBody,
 } from "@/lib/validation";
 
+const ACTIVE_ORDER_STATUSES = ["pending", "preparing", "ready", "served"];
+
 async function generateOrderNumber(): Promise<string> {
   const count = await Order.countDocuments();
   const candidate = 1001 + count;
@@ -20,6 +22,55 @@ async function generateOrderNumber(): Promise<string> {
     if (!exists) return code;
   }
   return `ORD-${Date.now().toString().slice(-6)}`;
+}
+
+function phonesMatch(phoneA: string, phoneB: string): boolean {
+  const digitsA = phoneA.replace(/\D/g, "");
+  const digitsB = phoneB.replace(/\D/g, "");
+  if (!digitsA || !digitsB) return false;
+  if (digitsA === digitsB) return true;
+  if (digitsA.length >= 10 && digitsB.length >= 10) {
+    return digitsA.slice(-10) === digitsB.slice(-10);
+  }
+  return false;
+}
+
+async function appendItemsToOrder(
+  existingOrder: IOrder,
+  normalizedItems: IOrderItem[],
+  notes: string
+): Promise<IOrder> {
+  for (const newItem of normalizedItems) {
+    const existingIdx = existingOrder.items.findIndex(
+      (i) => i.menuItemId.toString() === newItem.menuItemId.toString()
+    );
+    if (existingIdx >= 0) {
+      existingOrder.items[existingIdx].quantity += newItem.quantity;
+    } else {
+      existingOrder.items.push(newItem);
+    }
+  }
+
+  const subtotal = existingOrder.items.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
+  );
+  const discountAmount =
+    existingOrder.discountStatus === "approved"
+      ? Math.round((subtotal * existingOrder.discountPercent) / 100)
+      : 0;
+
+  existingOrder.subtotal = subtotal;
+  existingOrder.discountAmount = discountAmount;
+  existingOrder.finalTotal = Math.max(0, subtotal - discountAmount);
+  if (notes) {
+    existingOrder.notes = existingOrder.notes
+      ? `${existingOrder.notes} | ${notes}`.slice(0, 400)
+      : notes;
+  }
+
+  await existingOrder.save();
+  return existingOrder;
 }
 
 export async function GET(request: Request) {
@@ -35,7 +86,7 @@ export async function GET(request: Request) {
 
     const filter: Record<string, unknown> = {};
     if (activeOnly) {
-      filter.status = { $in: ["pending", "preparing", "ready", "served"] };
+      filter.status = { $in: ACTIVE_ORDER_STATUSES };
     } else if (statusParam && statusParam !== "all") {
       filter.status = statusParam;
     }
@@ -126,13 +177,7 @@ export async function POST(request: Request) {
     const dbItems = await MenuItem.find({ _id: { $in: menuIds } }).lean();
     const menuMap = new Map(dbItems.map((m) => [m._id.toString(), m]));
 
-    const normalizedItems: Array<{
-      menuItemId: (typeof dbItems)[0]["_id"];
-      name: string;
-      price: number;
-      quantity: number;
-      dietary: "veg" | "non-veg" | "vegan";
-    }> = [];
+    const normalizedItems: IOrderItem[] = [];
 
     for (const [id, qty] of qtyById.entries()) {
       const dbItem = menuMap.get(id);
@@ -161,7 +206,7 @@ export async function POST(request: Request) {
       .trim()
       .slice(0, 400);
 
-    // Admin can append items to an existing open order
+    // Admin explicitly appending items to an existing open order
     if (isAdmin && body.appendOrderId) {
       const appendId = String(body.appendOrderId).trim();
       if (!isValidObjectId(appendId)) {
@@ -190,37 +235,15 @@ export async function POST(request: Request) {
         );
       }
 
-      for (const newItem of normalizedItems) {
-        const existingIdx = existingOrder.items.findIndex(
-          (i) => i.menuItemId.toString() === newItem.menuItemId.toString()
-        );
-        if (existingIdx >= 0) {
-          existingOrder.items[existingIdx].quantity += newItem.quantity;
-        } else {
-          existingOrder.items.push(newItem);
-        }
-      }
-
-      const subtotal = existingOrder.items.reduce(
-        (sum, item) => sum + item.price * item.quantity,
-        0
+      const updated = await appendItemsToOrder(
+        existingOrder,
+        normalizedItems,
+        notes
       );
-      const discountAmount =
-        existingOrder.discountStatus === "approved"
-          ? Math.round((subtotal * existingOrder.discountPercent) / 100)
-          : 0;
-
-      existingOrder.subtotal = subtotal;
-      existingOrder.discountAmount = discountAmount;
-      existingOrder.finalTotal = Math.max(0, subtotal - discountAmount);
-      if (notes) {
-        existingOrder.notes = existingOrder.notes
-          ? `${existingOrder.notes} | ${notes}`.slice(0, 400)
-          : notes;
-      }
-      await existingOrder.save();
-
-      return NextResponse.json({ order: existingOrder }, { status: 200 });
+      return NextResponse.json(
+        { order: updated, appended: true },
+        { status: 200 }
+      );
     }
 
     const customerName =
@@ -243,6 +266,44 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
+    }
+
+    // Smart Table Lock: check if table already has a running order
+    const existingActiveOrder = await Order.findOne({
+      tableNumber,
+      status: { $in: ACTIVE_ORDER_STATUSES },
+    }).sort({ createdAt: -1 });
+
+    if (existingActiveOrder) {
+      if (source === "admin") {
+        return NextResponse.json(
+          {
+            error: `Table ${tableNumber} already has an active order (${existingActiveOrder.orderNumber}). Add items to the running order instead.`,
+          },
+          { status: 409 }
+        );
+      }
+
+      // Same guest (matching phone number) -> append new items to their running order
+      if (phonesMatch(customerPhone, existingActiveOrder.customerPhone)) {
+        const updated = await appendItemsToOrder(
+          existingActiveOrder,
+          normalizedItems,
+          notes
+        );
+        return NextResponse.json(
+          { order: updated, appended: true },
+          { status: 200 }
+        );
+      }
+
+      // Different guest -> block duplicate order on occupied table
+      return NextResponse.json(
+        {
+          error: `Table ${tableNumber} is currently occupied with an active order. Please check your table number or enter the phone number used on your table's order.`,
+        },
+        { status: 409 }
+      );
     }
 
     const subtotal = normalizedItems.reduce(
@@ -268,7 +329,7 @@ export async function POST(request: Request) {
       source,
     });
 
-    return NextResponse.json({ order }, { status: 201 });
+    return NextResponse.json({ order, appended: false }, { status: 201 });
   } catch (err) {
     console.error("POST /api/orders error:", err);
     return NextResponse.json(

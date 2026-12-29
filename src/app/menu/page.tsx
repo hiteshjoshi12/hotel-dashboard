@@ -2,6 +2,7 @@ import { ensureSeeded } from "@/lib/seed";
 import { Settings } from "@/models/Settings";
 import { MenuItem } from "@/models/MenuItem";
 import { Table } from "@/models/Table";
+import { Order } from "@/models/Order";
 import { CustomerMenuClient } from "@/components/customer/CustomerMenuClient";
 import type { MenuItemDTO, SettingsDTO, TableDTO } from "@/types";
 
@@ -33,19 +34,29 @@ export default async function MenuPage({
 
   try {
     await ensureSeeded();
-    const [dbSettings, dbItems, dbTables] = await Promise.all([
-      Settings.findOne({ key: "default" }).lean(),
-      MenuItem.find({ available: true })
-        .sort({ category: 1, featured: -1, name: 1 })
-        .lean(),
-      Table.find({ active: true }).sort({ tableNumber: 1 }).lean(),
-    ]);
+    const [dbSettings, dbItems, dbTables, occupiedTableNumbers] =
+      await Promise.all([
+        Settings.findOne({ key: "default" }).lean(),
+        MenuItem.find({ available: true })
+          .sort({ category: 1, featured: -1, name: 1 })
+          .lean(),
+        Table.find({ active: true }).sort({ tableNumber: 1 }).lean(),
+        Order.distinct("tableNumber", {
+          status: { $in: ["pending", "preparing", "ready", "served"] },
+        }),
+      ]);
+
+    const occupiedSet = new Set<number>(occupiedTableNumbers);
+    const enrichedTables = dbTables.map((t) => ({
+      ...t,
+      occupied: occupiedSet.has(t.tableNumber),
+    }));
 
     if (dbSettings) {
       settings = JSON.parse(JSON.stringify(dbSettings));
     }
     items = JSON.parse(JSON.stringify(dbItems));
-    tables = JSON.parse(JSON.stringify(dbTables));
+    tables = JSON.parse(JSON.stringify(enrichedTables));
   } catch {
     dbError = true;
   }
