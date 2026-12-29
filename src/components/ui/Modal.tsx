@@ -1,8 +1,36 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { cn } from "@/lib/format";
+
+function useOverlayLifecycle(open: boolean, onClose: () => void) {
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open, onClose]);
+
+  return mounted;
+}
 
 export function Modal({
   open,
@@ -19,30 +47,25 @@ export function Modal({
   children: React.ReactNode;
   maxWidth?: string;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  const mounted = useOverlayLifecycle(open, onClose);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex items-end justify-center p-0 sm:items-center sm:p-4">
       <div
         className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px] animate-fade-in"
         onClick={onClose}
       />
       <div
+        role="dialog"
+        aria-modal="true"
         className={cn(
-          "relative z-10 w-full overflow-hidden rounded-t-3xl border border-[#DBE3DF] bg-white shadow-2xl sm:rounded-2xl animate-pop-in",
+          "relative z-10 flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-[#DBE3DF] bg-white shadow-2xl sm:max-h-[88dvh] sm:rounded-2xl animate-pop-in",
           maxWidth
         )}
       >
-        <div className="flex items-start justify-between border-b border-[#E9EEEC] px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between border-b border-[#E9EEEC] px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">{title}</h2>
             {subtitle && (
@@ -58,9 +81,10 @@ export function Modal({
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="max-h-[82vh] overflow-y-auto p-5">{children}</div>
+        <div className="flex-1 overflow-y-auto p-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
@@ -79,32 +103,27 @@ export function Drawer({
   children: React.ReactNode;
   side?: "right" | "bottom";
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  const mounted = useOverlayLifecycle(open, onClose);
 
-  if (!open) return null;
+  if (!open || !mounted) return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex justify-end">
       <div
         className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px] animate-fade-in"
         onClick={onClose}
       />
       <div
+        role="dialog"
+        aria-modal="true"
         className={cn(
-          "relative z-10 flex flex-col bg-white shadow-2xl border-[#DBE3DF]",
+          "relative z-10 flex flex-col border-[#DBE3DF] bg-white shadow-2xl",
           side === "right"
-            ? "h-full w-full max-w-md border-l animate-slide-in-right"
-            : "mt-auto max-h-[90vh] w-full rounded-t-3xl border-t animate-slide-up"
+            ? "h-dvh w-full max-w-md border-l animate-slide-in-right"
+            : "mt-auto max-h-[90dvh] w-full rounded-t-3xl border-t animate-slide-up"
         )}
       >
-        <div className="flex items-start justify-between border-b border-[#E9EEEC] px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between border-b border-[#E9EEEC] px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">{title}</h2>
             {subtitle && (
@@ -122,6 +141,7 @@ export function Drawer({
         </div>
         <div className="flex-1 overflow-y-auto p-5">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
