@@ -10,19 +10,24 @@ export interface ImageKitConfig {
 }
 
 export function getImageKitConfig(): ImageKitConfig {
-  const publicKey =
+  const publicKey = (
     process.env.IMAGEKIT_PUBLIC_KEY ||
     process.env.NEXT_PUBLIC_IMAGEKIT_PUBLIC_KEY ||
-    "";
-  const privateKey = process.env.IMAGEKIT_PRIVATE_KEY || "";
+    ""
+  ).trim();
+  const privateKey = (process.env.IMAGEKIT_PRIVATE_KEY || "").trim();
   const urlEndpoint = (
     process.env.IMAGEKIT_URL_ENDPOINT ||
     process.env.NEXT_PUBLIC_IMAGEKIT_URL_ENDPOINT ||
     ""
-  ).replace(/\/+$/, "");
+  )
+    .trim()
+    .replace(/\/+$/, "");
   const rootFolder = (
     process.env.IMAGEKIT_ROOT_FOLDER || "/hotel-dashboard"
-  ).replace(/\/+$/, "");
+  )
+    .trim()
+    .replace(/\/+$/, "");
 
   if (!publicKey || !privateKey || !urlEndpoint) {
     throw new Error(

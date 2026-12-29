@@ -17,6 +17,11 @@ import {
   ArrowRight,
   Sparkles,
   Flame,
+  Instagram,
+  Camera,
+  Star,
+  ExternalLink,
+  CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
@@ -24,6 +29,7 @@ import { Drawer, Modal } from "@/components/ui/Modal";
 import { DietaryMark } from "@/components/ui/DietaryMark";
 import { DishImage } from "@/components/ui/DishImage";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ReviewUploadForm } from "@/components/customer/ReviewUploadForm";
 import { useToast } from "@/components/ui/ToastProvider";
 import { cn, formatCurrency } from "@/lib/format";
 import type { DietaryType, MenuItemDTO, SettingsDTO, TableDTO } from "@/types";
@@ -50,6 +56,8 @@ export function CustomerMenuClient({
   const [cart, setCart] = useState<Record<string, number>>({});
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [activeDish, setActiveDish] = useState<MenuItemDTO | null>(null);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [gallerySubmitted, setGallerySubmitted] = useState(false);
 
   const [tableNumber, setTableNumber] = useState<string>(
     initialTable
@@ -171,7 +179,7 @@ export function CustomerMenuClient({
   }
 
   return (
-    <div className="min-h-screen bg-[#F4F6F5] pb-28 text-slate-900">
+    <div className="min-h-screen bg-[#F4F6F5] pb-32 text-slate-900">
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-30 border-b border-[#DBE3DF] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -549,6 +557,86 @@ export function CustomerMenuClient({
             })}
           </div>
         )}
+
+        {/* Bottom Engagement Trio: Instagram, Gallery Upload & GMB Review */}
+        <section className="mt-10 border-t border-[#DBE3DF] pt-7 animate-fade-up">
+          <div className="mb-4">
+            <h3 className="text-base font-semibold text-slate-900">
+              Share Your Dining Moment
+            </h3>
+            <p className="text-xs text-slate-500">
+              Follow us on Instagram, upload a photo or video to our private
+              gallery for {settings.reviewDiscountPercent}% off, or leave a
+              Google review
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <a
+              href={settings.instagramUrl || "https://www.instagram.com/"}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex items-center justify-between rounded-2xl border border-[#DBE3DF] bg-white p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#065F46]/40 hover:shadow-sm"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700">
+                  <Instagram className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Instagram
+                  </p>
+                  <p className="text-xs text-slate-500">Follow & tag us</p>
+                </div>
+              </div>
+              <ExternalLink className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-[#065F46]" />
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                setGallerySubmitted(false);
+                setGalleryOpen(true);
+              }}
+              className="group flex items-center justify-between rounded-2xl border border-[#065F46]/30 bg-emerald-50/40 p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[#065F46] hover:shadow-sm cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#065F46] text-white">
+                  <Camera className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Gallery Upload
+                  </p>
+                  <p className="text-xs text-[#065F46] font-medium">
+                    Photo / Video ({settings.reviewDiscountPercent}% off)
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="h-4 w-4 shrink-0 text-[#065F46] transition-transform group-hover:translate-x-0.5" />
+            </button>
+
+            <a
+              href={settings.googleReviewUrl || "https://www.google.com/maps"}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="group flex items-center justify-between rounded-2xl border border-[#DBE3DF] bg-white p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#065F46]/40 hover:shadow-sm"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
+                  <Star className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">
+                    Google Review (GMB)
+                  </p>
+                  <p className="text-xs text-slate-500">Rate us on Maps</p>
+                </div>
+              </div>
+              <ExternalLink className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-[#065F46]" />
+            </a>
+          </div>
+        </section>
       </main>
 
       {/* Sticky Bottom Cart Bar */}
@@ -619,6 +707,43 @@ export function CustomerMenuClient({
               </Button>
             </div>
           </div>
+        )}
+      </Modal>
+
+      {/* Gallery Photo & Video Review Modal */}
+      <Modal
+        open={galleryOpen}
+        onClose={() => setGalleryOpen(false)}
+        title="Share Photo or Video Review"
+        subtitle={`Upload a photo or video directly to management for ${settings.reviewDiscountPercent}% off`}
+      >
+        {gallerySubmitted ? (
+          <div className="flex flex-col items-center py-6 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-[#065F46]">
+              <CheckCircle2 className="h-6 w-6" />
+            </div>
+            <h3 className="mt-3 text-base font-semibold text-slate-900">
+              Review Submitted
+            </h3>
+            <p className="mt-1 max-w-sm text-xs text-slate-500">
+              Your photo or video has been sent to our manager for approval.
+              Once approved, the {settings.reviewDiscountPercent}% discount
+              applies to your table bill.
+            </p>
+            <Button
+              className="mt-5"
+              onClick={() => setGalleryOpen(false)}
+            >
+              Done
+            </Button>
+          </div>
+        ) : (
+          <ReviewUploadForm
+            discountPercent={settings.reviewDiscountPercent}
+            tables={tables}
+            defaultTableNumber={tableNumber}
+            onSubmitted={() => setGallerySubmitted(true)}
+          />
         )}
       </Modal>
 

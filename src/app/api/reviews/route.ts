@@ -7,13 +7,15 @@ import {
   getImageKitConfig,
   uploadBufferToImageKit,
 } from "@/lib/imagekit";
+import { detectMediaKind } from "@/lib/media-utils";
 import {
   isSafeHttpUrl,
   isValidObjectId,
+  isValidPhone,
   parseJsonBody,
 } from "@/lib/validation";
 
-const MAX_FILE_SIZE_BYTES = 25 * 1024 * 1024; // 25 MB
+const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
 
 function parseRating(val: unknown): number {
   const num = Number(val);
@@ -49,6 +51,10 @@ export async function POST(request: Request) {
     const contentType = request.headers.get("content-type") || "";
 
     let orderId = "";
+    let orderNumberInput = "";
+    let tableNumberInput = 0;
+    let customerNameInput = "";
+    let customerPhoneInput = "";
     let rating = 5;
     let comment = "";
     let mediaUrl = "";
@@ -61,6 +67,16 @@ export async function POST(request: Request) {
       const body = parsed.data;
 
       orderId = String(body.orderId || "").trim();
+      orderNumberInput = String(body.orderNumber || "")
+        .trim()
+        .toUpperCase();
+      tableNumberInput = Number(body.tableNumber || 0);
+      customerNameInput = String(body.customerName || "")
+        .trim()
+        .slice(0, 80);
+      customerPhoneInput = String(body.customerPhone || "")
+        .trim()
+        .slice(0, 20);
       rating = parseRating(body.rating);
       comment = String(body.comment || "")
         .trim()
@@ -85,11 +101,21 @@ export async function POST(request: Request) {
           );
         }
       } catch {
-        // If ImageKit env isn't configured, https URL check still applies
+        // Fallback when ImageKit endpoint check is bypassed
       }
     } else {
       const formData = await request.formData();
       orderId = String(formData.get("orderId") || "").trim();
+      orderNumberInput = String(formData.get("orderNumber") || "")
+        .trim()
+        .toUpperCase();
+      tableNumberInput = Number(formData.get("tableNumber") || 0);
+      customerNameInput = String(formData.get("customerName") || "")
+        .trim()
+        .slice(0, 80);
+      customerPhoneInput = String(formData.get("customerPhone") || "")
+        .trim()
+        .slice(0, 20);
       rating = parseRating(formData.get("rating"));
       comment = String(formData.get("comment") || "")
         .trim()
@@ -105,64 +131,135 @@ export async function POST(request: Request) {
 
       if (file.size > MAX_FILE_SIZE_BYTES) {
         return NextResponse.json(
-          { error: "File exceeds the 25 MB upload limit." },
+          { error: "File exceeds the 50 MB upload limit." },
           { status: 400 }
         );
       }
 
-      const isImage = file.type.startsWith("image/");
-      const isVideo = file.type.startsWith("video/");
-      if (!isImage && !isVideo) {
+      const detected = detectMediaKind(file);
+      if (!detected) {
         return NextResponse.json(
           { error: "Only image and video files are supported." },
           { status: 400 }
         );
       }
 
-      mediaType = isVideo ? "video" : "image";
+      mediaType = detected;
       const buffer = Buffer.from(await file.arrayBuffer());
       const uploaded = await uploadBufferToImageKit({
         buffer,
         fileName: file.name || `review-${Date.now()}`,
-        mimeType: file.type,
-        scope: isVideo ? "review_video" : "review_image",
+        mimeType:
+          file.type || (detected === "video" ? "video/mp4" : "image/jpeg"),
+        scope: detected === "video" ? "review_video" : "review_image",
       });
       mediaUrl = uploaded.url;
       mediaFileId = uploaded.fileId;
     }
 
-    if (!orderId || !isValidObjectId(orderId)) {
-      return NextResponse.json(
-        { error: "Valid order reference is required." },
-        { status: 400 }
-      );
-    }
+    // Resolve linked order if provided by orderId, orderNumber, or active table order
+    let linkedOrder = null;
 
-    const order = await Order.findById(orderId);
-    if (!order) {
-      return NextResponse.json({ error: "Order not found." }, { status: 404 });
-    }
-    if (order.status === "cancelled") {
-      return NextResponse.json(
-        { error: "Reviews cannot be submitted for cancelled orders." },
-        { status: 400 }
-      );
-    }
+    if (orderId) {
+      if (!isValidObjectId(orderId)) {
+        return NextResponse.json(
+          { error: "Valid order reference is required." },
+          { status: 400 }
+        );
+      }
+      linkedOrder = await Order.findById(orderId);
+      if (!linkedOrder) {
+        return NextResponse.json(
+          { error: "Order not found." },
+          { status: 404 }
+        );
+      }
+      if (linkedOrder.status === "cancelled") {
+        return NextResponse.json(
+          { error: "Reviews cannot be submitted for cancelled orders." },
+          { status: 400 }
+        );
+      }
+      const existing = await Review.findOne({
+        orderId: linkedOrder._id,
+      }).lean();
+      if (existing) {
+        return NextResponse.json(
+          { error: "A review has already been submitted for this order." },
+          { status: 409 }
+        );
+      }
+    } else {
+      if (
+        !Number.isInteger(tableNumberInput) ||
+        tableNumberInput < 1 ||
+        tableNumberInput > 500
+      ) {
+        return NextResponse.json(
+          { error: "Please select a valid table number." },
+          { status: 400 }
+        );
+      }
+      if (customerNameInput.length < 2) {
+        return NextResponse.json(
+          { error: "Please enter your name (min 2 characters)." },
+          { status: 400 }
+        );
+      }
+      if (!isValidPhone(customerPhoneInput)) {
+        return NextResponse.json(
+          { error: "Please enter a valid phone number (7-15 digits)." },
+          { status: 400 }
+        );
+      }
 
-    const existing = await Review.findOne({ orderId: order._id }).lean();
-    if (existing) {
-      return NextResponse.json(
-        { error: "A review has already been submitted for this order." },
-        { status: 409 }
-      );
+      if (orderNumberInput) {
+        const found = await Order.findOne({
+          orderNumber: orderNumberInput,
+          status: { $ne: "cancelled" },
+        });
+        if (found) {
+          const alreadyReviewed = await Review.exists({ orderId: found._id });
+          if (!alreadyReviewed) {
+            linkedOrder = found;
+          }
+        }
+      } else {
+        // Auto-link to an active unreviewed order on the same table if phone digits match
+        const phoneDigits = customerPhoneInput.replace(/\D/g, "");
+        const candidates = await Order.find({
+          tableNumber: tableNumberInput,
+          status: { $in: ["pending", "preparing", "ready", "served"] },
+        })
+          .sort({ createdAt: -1 })
+          .limit(5);
+
+        for (const cand of candidates) {
+          const candDigits = cand.customerPhone.replace(/\D/g, "");
+          if (
+            candDigits &&
+            phoneDigits &&
+            (candDigits === phoneDigits ||
+              candDigits.slice(-4) === phoneDigits.slice(-4))
+          ) {
+            const alreadyReviewed = await Review.exists({ orderId: cand._id });
+            if (!alreadyReviewed) {
+              linkedOrder = cand;
+              break;
+            }
+          }
+        }
+      }
     }
 
     const review = await Review.create({
-      orderId: order._id,
-      orderNumber: order.orderNumber,
-      tableNumber: order.tableNumber,
-      customerName: order.customerName,
-      customerPhone: order.customerPhone,
+      ...(linkedOrder ? { orderId: linkedOrder._id } : {}),
+      orderNumber: linkedOrder ? linkedOrder.orderNumber : "GALLERY",
+      tableNumber: linkedOrder ? linkedOrder.tableNumber : tableNumberInput,
+      customerName: linkedOrder ? linkedOrder.customerName : customerNameInput,
+      customerPhone: linkedOrder
+        ? linkedOrder.customerPhone
+        : customerPhoneInput,
       rating,
       comment,
       mediaUrl,
@@ -172,10 +269,15 @@ export async function POST(request: Request) {
       appliedDiscountPercent: 0,
     });
 
-    order.discountStatus = "pending_review";
-    await order.save();
+    if (linkedOrder) {
+      linkedOrder.discountStatus = "pending_review";
+      await linkedOrder.save();
+    }
 
-    return NextResponse.json({ review, order }, { status: 201 });
+    return NextResponse.json(
+      { review, order: linkedOrder },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("POST /api/reviews error:", err);
     return NextResponse.json(

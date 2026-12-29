@@ -128,6 +128,8 @@ export function AdminReviewsClient({
                     <video
                       src={review.mediaUrl}
                       controls
+                      playsInline
+                      preload="metadata"
                       className="h-60 w-full object-contain"
                     />
                   ) : (
@@ -155,7 +157,9 @@ export function AdminReviewsClient({
                           Table {review.tableNumber}
                         </span>
                         <span className="font-mono-tabular text-xs font-semibold text-slate-600">
-                          {review.orderNumber}
+                          {review.orderNumber === "GALLERY"
+                            ? "Gallery Upload"
+                            : review.orderNumber}
                         </span>
                       </div>
                       <h3 className="mt-2 text-sm font-semibold text-slate-900">

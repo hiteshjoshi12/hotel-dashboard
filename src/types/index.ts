@@ -77,7 +77,7 @@ export interface OrderDTO {
 
 export interface ReviewDTO {
   _id: string;
-  orderId: string;
+  orderId?: string;
   orderNumber: string;
   tableNumber: number;
   customerName: string;

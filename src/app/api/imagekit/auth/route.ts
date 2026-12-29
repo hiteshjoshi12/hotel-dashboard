@@ -30,32 +30,44 @@ export async function GET(request: Request) {
       if ("error" in auth) return auth.error;
     } else {
       const orderId = String(searchParams.get("orderId") || "").trim();
-      if (!orderId || !isValidObjectId(orderId)) {
-        return NextResponse.json(
-          { error: "Valid order reference is required for review uploads." },
-          { status: 400 }
-        );
-      }
-      await ensureSeeded();
-      const order = await Order.findById(orderId).select("status").lean();
-      if (!order) {
-        return NextResponse.json(
-          { error: "Order not found." },
-          { status: 404 }
-        );
-      }
-      if (order.status === "cancelled") {
-        return NextResponse.json(
-          { error: "Reviews cannot be submitted for cancelled orders." },
-          { status: 400 }
-        );
-      }
-      const existingReview = await Review.exists({ orderId });
-      if (existingReview) {
-        return NextResponse.json(
-          { error: "A review has already been submitted for this order." },
-          { status: 409 }
-        );
+      const tableParam = searchParams.get("tableNumber");
+
+      if (orderId) {
+        if (!isValidObjectId(orderId)) {
+          return NextResponse.json(
+            { error: "Valid order reference is required for review uploads." },
+            { status: 400 }
+          );
+        }
+        await ensureSeeded();
+        const order = await Order.findById(orderId).select("status").lean();
+        if (!order) {
+          return NextResponse.json(
+            { error: "Order not found." },
+            { status: 404 }
+          );
+        }
+        if (order.status === "cancelled") {
+          return NextResponse.json(
+            { error: "Reviews cannot be submitted for cancelled orders." },
+            { status: 400 }
+          );
+        }
+        const existingReview = await Review.exists({ orderId });
+        if (existingReview) {
+          return NextResponse.json(
+            { error: "A review has already been submitted for this order." },
+            { status: 409 }
+          );
+        }
+      } else {
+        const tbl = Number(tableParam);
+        if (!Number.isInteger(tbl) || tbl < 1 || tbl > 500) {
+          return NextResponse.json(
+            { error: "Please select a valid table number before uploading." },
+            { status: 400 }
+          );
+        }
       }
     }
 

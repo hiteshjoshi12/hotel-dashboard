@@ -10,26 +10,20 @@ import {
   Instagram,
   Star,
   ExternalLink,
-  UploadCloud,
-  Camera,
-  Video,
   Sparkles,
   ArrowLeft,
   Receipt,
   Hourglass,
   Ban,
 } from "lucide-react";
-import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { Textarea } from "@/components/ui/Input";
 import { DietaryMark } from "@/components/ui/DietaryMark";
 import {
   DiscountStatusBadge,
   OrderStatusBadge,
 } from "@/components/ui/Badge";
-import { useToast } from "@/components/ui/ToastProvider";
+import { ReviewUploadForm } from "@/components/customer/ReviewUploadForm";
 import { cn, formatCurrency } from "@/lib/format";
-import { uploadFileToImageKit } from "@/lib/upload-imagekit";
 import type { OrderDTO, OrderStatus, ReviewDTO, SettingsDTO } from "@/types";
 
 const STEPS: Array<{
@@ -52,17 +46,10 @@ export function OrderTrackerClient({
   initialReview: Partial<ReviewDTO> | null;
   settings: SettingsDTO;
 }) {
-  const { toast } = useToast();
   const [order, setOrder] = useState<OrderDTO>(initialOrder);
   const [review, setReview] = useState<Partial<ReviewDTO> | null>(
     initialReview
   );
-
-  const [rating, setRating] = useState(5);
-  const [comment, setComment] = useState("");
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     const interval = setInterval(async () => {
@@ -78,72 +65,6 @@ export function OrderTrackerClient({
     }, 5000);
     return () => clearInterval(interval);
   }, [order._id]);
-
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
-      toast("Please choose an image or video file.", "error");
-      return;
-    }
-    if (file.size > 25 * 1024 * 1024) {
-      toast("File must be under 25 MB.", "error");
-      return;
-    }
-    setSelectedFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
-  }
-
-  async function handleReviewUpload(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedFile) {
-      toast("Please capture or select a photo or video first.", "error");
-      return;
-    }
-    setUploading(true);
-    try {
-      const isVideo = selectedFile.type.startsWith("video/");
-      const uploaded = await uploadFileToImageKit({
-        file: selectedFile,
-        scope: isVideo ? "review_video" : "review_image",
-        orderId: order._id,
-      });
-
-      const res = await fetch("/api/reviews", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderId: order._id,
-          rating,
-          comment: comment.trim(),
-          mediaUrl: uploaded.url,
-          mediaFileId: uploaded.fileId,
-          mediaType: isVideo ? "video" : "image",
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        toast(data.error || "Upload failed.", "error");
-        setUploading(false);
-        return;
-      }
-      setReview(data.review);
-      setOrder(data.order);
-      toast(
-        "Review uploaded. Waiting for admin approval to apply your discount.",
-        "success"
-      );
-    } catch (err) {
-      toast(
-        err instanceof Error
-          ? err.message
-          : "Network error while uploading review.",
-        "error"
-      );
-    } finally {
-      setUploading(false);
-    }
-  }
 
   const currentStepIdx = STEPS.findIndex((s) => s.key === order.status);
   const effectiveIdx =
@@ -310,6 +231,8 @@ export function OrderTrackerClient({
                       <video
                         src={review.mediaUrl}
                         controls
+                        playsInline
+                        preload="metadata"
                         className="h-36 w-full object-cover"
                       />
                     ) : (
@@ -371,92 +294,14 @@ export function OrderTrackerClient({
                   </div>
                 </div>
               ) : (
-                <form
-                  onSubmit={handleReviewUpload}
-                  className="flex flex-col gap-4"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-700">
-                      Your Rating
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {[1, 2, 3, 4, 5].map((star) => (
-                        <button
-                          key={star}
-                          type="button"
-                          onClick={() => setRating(star)}
-                          aria-label={`Rate ${star} stars`}
-                          className="p-1 cursor-pointer"
-                        >
-                          <Star
-                            className={cn(
-                              "h-5 w-5 transition-colors",
-                              star <= rating
-                                ? "fill-amber-500 text-amber-500"
-                                : "text-slate-300"
-                            )}
-                          />
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#CFD9D4] bg-[#F4F6F5] px-4 py-6 text-center transition-colors hover:border-[#065F46]/50 hover:bg-emerald-50/40">
-                    <input
-                      type="file"
-                      accept="image/*,video/*"
-                      onChange={handleFileChange}
-                      className="hidden"
-                    />
-                    {previewUrl && selectedFile ? (
-                      <div className="flex w-full flex-col items-center gap-2">
-                        {selectedFile.type.startsWith("video/") ? (
-                          <video
-                            src={previewUrl}
-                            controls
-                            className="max-h-48 rounded-xl border border-[#DBE3DF]"
-                          />
-                        ) : (
-                          <img
-                            src={previewUrl}
-                            alt="Selected preview"
-                            className="max-h-48 rounded-xl border border-[#DBE3DF] object-contain"
-                          />
-                        )}
-                        <span className="text-xs font-medium text-[#065F46]">
-                          {selectedFile.name} — tap to replace
-                        </span>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="flex items-center gap-2 text-slate-700">
-                          <Camera className="h-5 w-5 text-[#065F46]" />
-                          <Video className="h-5 w-5 text-[#065F46]" />
-                        </div>
-                        <p className="mt-2 text-sm font-semibold text-slate-800">
-                          Capture or Upload Photo / Video
-                        </p>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          Visible directly to management only. Max size 25 MB.
-                        </p>
-                      </>
-                    )}
-                  </label>
-
-                  <Textarea
-                    label="Short Note (Optional)"
-                    value={comment}
-                    onChange={(e) => setComment(e.target.value)}
-                    placeholder="Tell us what you enjoyed about your meal..."
-                  />
-
-                  <Button type="submit" loading={uploading} size="lg">
-                    <UploadCloud className="h-4 w-4" />
-                    <span>
-                      Submit Review for {settings.reviewDiscountPercent}% Off
-                    </span>
-                  </Button>
-                </form>
+                <ReviewUploadForm
+                  discountPercent={settings.reviewDiscountPercent}
+                  orderId={order._id}
+                  onSubmitted={({ review: createdReview, order: updatedOrder }) => {
+                    setReview(createdReview);
+                    if (updatedOrder) setOrder(updatedOrder);
+                  }}
+                />
               )}
             </CardContent>
           </Card>

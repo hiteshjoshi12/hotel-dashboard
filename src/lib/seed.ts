@@ -5,6 +5,7 @@ import { Settings } from "@/models/Settings";
 import { Table } from "@/models/Table";
 import { MenuItem } from "@/models/MenuItem";
 import { Order } from "@/models/Order";
+import { Review } from "@/models/Review";
 
 declare global {
   var seedPromise: Promise<void> | undefined;
@@ -169,6 +170,7 @@ export async function ensureSeeded(): Promise<void> {
 
 async function runSeed(): Promise<void> {
   await connectDB();
+  await Review.syncIndexes().catch(() => {});
 
   // 1. Default Settings
   const existingSettings = await Settings.findOne({ key: "default" }).lean();

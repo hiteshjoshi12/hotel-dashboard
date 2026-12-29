@@ -44,7 +44,7 @@ export function AdminShell({
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/");
+    router.push("/admin/login");
     router.refresh();
   }
 

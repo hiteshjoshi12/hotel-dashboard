@@ -3,7 +3,7 @@ import mongoose, { Schema, type Model, type Document } from "mongoose";
 export type ReviewStatus = "pending" | "approved" | "rejected";
 
 export interface IReview extends Document {
-  orderId: mongoose.Types.ObjectId;
+  orderId?: mongoose.Types.ObjectId;
   orderNumber: string;
   tableNumber: number;
   customerName: string;
@@ -26,10 +26,9 @@ const ReviewSchema = new Schema<IReview>(
     orderId: {
       type: Schema.Types.ObjectId,
       ref: "Order",
-      required: true,
-      unique: true,
+      required: false,
     },
-    orderNumber: { type: String, required: true },
+    orderNumber: { type: String, required: true, default: "GALLERY" },
     tableNumber: { type: Number, required: true },
     customerName: { type: String, required: true, trim: true },
     customerPhone: { type: String, required: true, trim: true },
@@ -49,6 +48,14 @@ const ReviewSchema = new Schema<IReview>(
     reviewedAt: { type: Date },
   },
   { timestamps: true }
+);
+
+ReviewSchema.index(
+  { orderId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { orderId: { $type: "objectId" } },
+  }
 );
 
 export const Review: Model<IReview> =

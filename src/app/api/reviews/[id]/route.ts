@@ -37,16 +37,12 @@ export async function PATCH(
       return NextResponse.json({ error: "Review not found" }, { status: 404 });
     }
 
-    const order = await Order.findById(review.orderId);
-    if (!order) {
-      return NextResponse.json(
-        { error: "Linked order not found" },
-        { status: 404 }
-      );
-    }
+    const order = review.orderId
+      ? await Order.findById(review.orderId)
+      : null;
 
     if (action === "approve") {
-      if (order.status === "cancelled") {
+      if (order && order.status === "cancelled") {
         return NextResponse.json(
           { error: "Cannot apply discount to a cancelled order." },
           { status: 400 }
@@ -68,20 +64,21 @@ export async function PATCH(
         pct = candidate;
       }
 
-      const discountAmount = Math.round((order.subtotal * pct) / 100);
-      const finalTotal = Math.max(0, order.subtotal - discountAmount);
-
       review.status = "approved";
       review.appliedDiscountPercent = pct;
       review.reviewedBy = auth.session.name;
       review.reviewedAt = new Date();
       await review.save();
 
-      order.discountStatus = "approved";
-      order.discountPercent = pct;
-      order.discountAmount = discountAmount;
-      order.finalTotal = finalTotal;
-      await order.save();
+      if (order) {
+        const discountAmount = Math.round((order.subtotal * pct) / 100);
+        const finalTotal = Math.max(0, order.subtotal - discountAmount);
+        order.discountStatus = "approved";
+        order.discountPercent = pct;
+        order.discountAmount = discountAmount;
+        order.finalTotal = finalTotal;
+        await order.save();
+      }
     } else {
       review.status = "rejected";
       review.appliedDiscountPercent = 0;
@@ -89,11 +86,13 @@ export async function PATCH(
       review.reviewedAt = new Date();
       await review.save();
 
-      order.discountStatus = "rejected";
-      order.discountPercent = 0;
-      order.discountAmount = 0;
-      order.finalTotal = order.subtotal;
-      await order.save();
+      if (order) {
+        order.discountStatus = "rejected";
+        order.discountPercent = 0;
+        order.discountAmount = 0;
+        order.finalTotal = order.subtotal;
+        await order.save();
+      }
     }
 
     return NextResponse.json({ review, order });

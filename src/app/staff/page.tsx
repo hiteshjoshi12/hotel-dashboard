@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function StaffPage() {
   const session = await getSession();
   if (!session) {
-    redirect("/login?redirect=/staff");
+    redirect("/staff/login");
   }
 
   await ensureSeeded();
