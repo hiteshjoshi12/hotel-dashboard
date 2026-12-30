@@ -54,7 +54,9 @@ function findActiveOrderId(
 ): string {
   const active = ordersList.filter(
     (o) =>
-      o.tableNumber === tableNum && ACTIVE_STATUSES.includes(o.status)
+      o.orderType !== "takeaway" &&
+      o.tableNumber === tableNum &&
+      ACTIVE_STATUSES.includes(o.status)
   );
   if (active.length === 0) return "";
   if (preferredOrderId && active.some((o) => o._id === preferredOrderId)) {
@@ -193,8 +195,10 @@ export function AdminOrdersClient({
       if (q) {
         const matches =
           o.orderNumber.toLowerCase().includes(q) ||
-          `table ${o.tableNumber}`.includes(q) ||
-          String(o.tableNumber) === q ||
+          ((o.orderType === "takeaway" || o.tableNumber === 0) &&
+            "takeaway".includes(q)) ||
+          (o.tableNumber > 0 && `table ${o.tableNumber}`.includes(q)) ||
+          (o.tableNumber > 0 && String(o.tableNumber) === q) ||
           o.customerName.toLowerCase().includes(q) ||
           o.customerPhone.toLowerCase().includes(q);
         if (!matches) return false;
@@ -402,8 +406,19 @@ export function AdminOrdersClient({
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E9EEEC] pb-4">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-tabular rounded-lg bg-slate-900 px-2.5 py-1 text-xs font-bold text-white">
-                        Table {order.tableNumber}
+                      <span
+                        className={cn(
+                          "font-mono-tabular rounded-lg px-2.5 py-1 text-xs font-bold text-white",
+                          order.orderType === "takeaway" ||
+                            order.tableNumber === 0
+                            ? "bg-[#065F46]"
+                            : "bg-slate-900"
+                        )}
+                      >
+                        {order.orderType === "takeaway" ||
+                        order.tableNumber === 0
+                          ? "Takeaway"
+                          : `Table ${order.tableNumber}`}
                       </span>
                       <span className="font-mono-tabular text-sm font-semibold text-slate-900">
                         {order.orderNumber}

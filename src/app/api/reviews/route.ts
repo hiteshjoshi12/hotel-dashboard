@@ -52,6 +52,7 @@ export async function POST(request: Request) {
 
     let orderId = "";
     let orderNumberInput = "";
+    let orderTypeInput: "dine_in" | "takeaway" = "dine_in";
     let tableNumberInput = 0;
     let customerNameInput = "";
     let customerPhoneInput = "";
@@ -70,6 +71,7 @@ export async function POST(request: Request) {
       orderNumberInput = String(body.orderNumber || "")
         .trim()
         .toUpperCase();
+      orderTypeInput = body.orderType === "takeaway" ? "takeaway" : "dine_in";
       tableNumberInput = Number(body.tableNumber || 0);
       customerNameInput = String(body.customerName || "")
         .trim()
@@ -109,6 +111,8 @@ export async function POST(request: Request) {
       orderNumberInput = String(formData.get("orderNumber") || "")
         .trim()
         .toUpperCase();
+      orderTypeInput =
+        formData.get("orderType") === "takeaway" ? "takeaway" : "dine_in";
       tableNumberInput = Number(formData.get("tableNumber") || 0);
       customerNameInput = String(formData.get("customerName") || "")
         .trim()
@@ -190,15 +194,20 @@ export async function POST(request: Request) {
         );
       }
     } else {
+      const isTakeaway = orderTypeInput === "takeaway";
       if (
-        !Number.isInteger(tableNumberInput) ||
-        tableNumberInput < 1 ||
-        tableNumberInput > 500
+        !isTakeaway &&
+        (!Number.isInteger(tableNumberInput) ||
+          tableNumberInput < 1 ||
+          tableNumberInput > 500)
       ) {
         return NextResponse.json(
           { error: "Please select a valid table number." },
           { status: 400 }
         );
+      }
+      if (isTakeaway) {
+        tableNumberInput = 0;
       }
       if (customerNameInput.length < 2) {
         return NextResponse.json(

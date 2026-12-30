@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   Search,
@@ -22,28 +23,40 @@ import {
   Star,
   ExternalLink,
   CheckCircle2,
+  Receipt,
+  Hash,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { Drawer, Modal } from "@/components/ui/Modal";
+import { OrderStatusBadge } from "@/components/ui/Badge";
 import { DietaryMark } from "@/components/ui/DietaryMark";
 import { DishImage } from "@/components/ui/DishImage";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ReviewUploadForm } from "@/components/customer/ReviewUploadForm";
 import { useToast } from "@/components/ui/ToastProvider";
-import { cn, formatCurrency } from "@/lib/format";
-import type { DietaryType, MenuItemDTO, SettingsDTO, TableDTO } from "@/types";
+import { cn, formatCurrency, formatElapsed } from "@/lib/format";
+import type {
+  DietaryType,
+  MenuItemDTO,
+  OrderDTO,
+  OrderType,
+  SettingsDTO,
+  TableDTO,
+} from "@/types";
 
 export function CustomerMenuClient({
   settings,
   items,
   tables,
+  guestOrders = [],
   initialTable,
   dbError,
 }: {
   settings: SettingsDTO;
   items: MenuItemDTO[];
   tables: TableDTO[];
+  guestOrders?: OrderDTO[];
   initialTable?: number;
   dbError?: boolean;
 }) {
@@ -51,6 +64,8 @@ export function CustomerMenuClient({
   const { toast } = useToast();
 
   const [tablesState, setTablesState] = useState<TableDTO[]>(tables);
+  const [recentOrders, setRecentOrders] = useState<OrderDTO[]>(guestOrders);
+  const [orderType, setOrderType] = useState<OrderType>("dine_in");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [dietaryFilter, setDietaryFilter] = useState<"all" | DietaryType>("all");
   const [search, setSearch] = useState("");
@@ -59,6 +74,10 @@ export function CustomerMenuClient({
   const [activeDish, setActiveDish] = useState<MenuItemDTO | null>(null);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [gallerySubmitted, setGallerySubmitted] = useState(false);
+  const [myOrdersOpen, setMyOrdersOpen] = useState(false);
+  const [lookupOrderNumber, setLookupOrderNumber] = useState("");
+  const [lookupPhone, setLookupPhone] = useState("");
+  const [lookingUp, setLookingUp] = useState(false);
 
   const [tableNumber, setTableNumber] = useState<string>(
     initialTable
@@ -151,14 +170,50 @@ export function CustomerMenuClient({
     });
   };
 
+  async function handleOrderLookup(e: React.FormEvent) {
+    e.preventDefault();
+    setLookingUp(true);
+    try {
+      const res = await fetch("/api/orders/lookup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderNumber: lookupOrderNumber.trim() || undefined,
+          phone: lookupPhone.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast(data.error || "Order not found.", "error");
+        return;
+      }
+      if (Array.isArray(data.orders) && data.orders.length > 0) {
+        setRecentOrders(data.orders);
+        if (data.orders.length === 1) {
+          setMyOrdersOpen(false);
+          router.push(`/order/${data.orders[0]._id}`);
+        } else {
+          toast(`Found ${data.orders.length} matching orders.`, "success");
+        }
+      }
+    } catch {
+      toast("Network error while looking up order.", "error");
+    } finally {
+      setLookingUp(false);
+    }
+  }
+
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
     if (cartEntries.length === 0) return;
 
-    const tbl = Number(tableNumber);
-    if (!Number.isInteger(tbl) || tbl < 1 || tbl > 500) {
-      toast("Please select a valid table number.", "error");
-      return;
+    let tbl = 0;
+    if (orderType === "dine_in") {
+      tbl = Number(tableNumber);
+      if (!Number.isInteger(tbl) || tbl < 1 || tbl > 500) {
+        toast("Please select a valid table number.", "error");
+        return;
+      }
     }
     if (customerName.trim().length < 2) {
       toast("Please enter your name (at least 2 characters).", "error");
@@ -176,6 +231,7 @@ export function CustomerMenuClient({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          orderType,
           tableNumber: tbl,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
@@ -206,11 +262,13 @@ export function CustomerMenuClient({
     }
   }
 
+  const primaryRecentOrder = recentOrders[0] || null;
+
   return (
-    <div className="min-h-screen bg-[#F4F6F5] pb-32 text-slate-900">
+    <div className="min-h-screen bg-[#F4F6F5] pb-44 text-slate-900">
       {/* Sticky Top Header */}
       <header className="sticky top-0 z-30 border-b border-[#DBE3DF] bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2.5 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#065F46] text-white shadow-xs">
               <UtensilsCrossed className="h-4 w-4" />
@@ -225,16 +283,67 @@ export function CustomerMenuClient({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setCheckoutOpen(true)}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[#DBE3DF] bg-[#F4F6F5] px-3 py-1.5 text-xs font-semibold text-slate-800 transition-colors hover:border-[#065F46]/40 cursor-pointer"
-          >
-            <MapPin className="h-3.5 w-3.5 text-[#065F46]" />
-            <span className="font-mono-tabular">
-              {tableNumber ? `Table ${tableNumber}` : "Select Table"}
-            </span>
-          </button>
+          <div className="flex items-center gap-2">
+            {/* Dine-In Table / Takeaway Switcher */}
+            <div className="inline-flex items-center rounded-xl border border-[#DBE3DF] bg-[#F4F6F5] p-0.5 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => {
+                  if (orderType === "dine_in") {
+                    setCheckoutOpen(true);
+                  } else {
+                    setOrderType("dine_in");
+                  }
+                }}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition-all cursor-pointer",
+                  orderType === "dine_in"
+                    ? "bg-white text-slate-900 shadow-xs"
+                    : "text-slate-500 hover:text-slate-800"
+                )}
+              >
+                <MapPin className="h-3.5 w-3.5 text-[#065F46]" />
+                <span className="font-mono-tabular">
+                  {tableNumber ? `Table ${tableNumber}` : "Dine-In"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setOrderType("takeaway")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition-all cursor-pointer",
+                  orderType === "takeaway"
+                    ? "bg-[#065F46] text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                )}
+              >
+                <ShoppingBag className="h-3.5 w-3.5" />
+                <span>Takeaway</span>
+              </button>
+            </div>
+
+            {/* My Order / Track Order Pill */}
+            <button
+              type="button"
+              onClick={() => setMyOrdersOpen(true)}
+              className={cn(
+                "inline-flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer",
+                primaryRecentOrder
+                  ? "border-[#065F46]/35 bg-emerald-50 text-[#065F46] hover:bg-emerald-100/70"
+                  : "border-[#DBE3DF] bg-white text-slate-700 hover:border-slate-300"
+              )}
+            >
+              <Receipt className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {primaryRecentOrder
+                  ? `My Order (${primaryRecentOrder.orderNumber})`
+                  : "Track Order"}
+              </span>
+              <span className="sm:hidden">
+                {primaryRecentOrder ? "My Order" : "Track"}
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Search, Dietary & Category Bar */}
@@ -317,9 +426,13 @@ export function CustomerMenuClient({
               </h2>
               <p className="mt-1 max-w-lg text-xs leading-relaxed text-emerald-100/90 sm:text-sm">
                 Tap any dish to inspect details, customize your order, and send
-                it straight to our kitchen from{" "}
+                it straight to our kitchen{" "}
                 <span className="font-semibold text-white">
-                  {tableNumber ? `Table ${tableNumber}` : "your table"}
+                  {orderType === "takeaway"
+                    ? "for Takeaway pickup"
+                    : tableNumber
+                      ? `from Table ${tableNumber}`
+                      : "from your table"}
                 </span>
                 .
               </p>
@@ -585,112 +698,109 @@ export function CustomerMenuClient({
             })}
           </div>
         )}
-
-        {/* Bottom Engagement Trio: Instagram, Gallery Upload & GMB Review */}
-        <section className="mt-10 border-t border-[#DBE3DF] pt-7 animate-fade-up">
-          <div className="mb-4">
-            <h3 className="text-base font-semibold text-slate-900">
-              Share Your Dining Moment
-            </h3>
-            <p className="text-xs text-slate-500">
-              Follow us on Instagram, upload a photo or video to our private
-              gallery for {settings.reviewDiscountPercent}% off, or leave a
-              Google review
-            </p>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <a
-              href={settings.instagramUrl || "https://www.instagram.com/"}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group flex items-center justify-between rounded-2xl border border-[#DBE3DF] bg-white p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#065F46]/40 hover:shadow-sm"
-            >
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-700">
-                  <Instagram className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">
-                    Instagram
-                  </p>
-                  <p className="text-xs text-slate-500">Follow & tag us</p>
-                </div>
-              </div>
-              <ExternalLink className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-[#065F46]" />
-            </a>
-
-            <button
-              type="button"
-              onClick={() => {
-                setGallerySubmitted(false);
-                setGalleryOpen(true);
-              }}
-              className="group flex items-center justify-between rounded-2xl border border-[#065F46]/30 bg-emerald-50/40 p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[#065F46] hover:shadow-sm cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#065F46] text-white">
-                  <Camera className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">
-                    Gallery Upload
-                  </p>
-                  <p className="text-xs text-[#065F46] font-medium">
-                    Photo / Video ({settings.reviewDiscountPercent}% off)
-                  </p>
-                </div>
-              </div>
-              <ArrowRight className="h-4 w-4 shrink-0 text-[#065F46] transition-transform group-hover:translate-x-0.5" />
-            </button>
-
-            <a
-              href={settings.googleReviewUrl || "https://www.google.com/maps"}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group flex items-center justify-between rounded-2xl border border-[#DBE3DF] bg-white p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#065F46]/40 hover:shadow-sm"
-            >
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
-                  <Star className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">
-                    Google Review (GMB)
-                  </p>
-                  <p className="text-xs text-slate-500">Rate us on Maps</p>
-                </div>
-              </div>
-              <ExternalLink className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-[#065F46]" />
-            </a>
-          </div>
-        </section>
       </main>
 
-      {/* Sticky Bottom Cart Bar */}
-      {totalCount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#DBE3DF] bg-white/95 px-4 py-3 shadow-[0_-4px_20px_rgba(15,23,42,0.08)] backdrop-blur-md animate-slide-up">
-          <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
-                <ShoppingBag className="h-4 w-4" />
+      {/* Fixed Bottom Dock: Cart Bar (when items > 0) + Persistent 3-Action Footer */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#DBE3DF] bg-white/95 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] backdrop-blur-md">
+        {totalCount > 0 && (
+          <div className="border-b border-[#E9EEEC] bg-white px-4 py-2.5 animate-slide-up">
+            <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
+                  <ShoppingBag className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-[11px] font-medium text-slate-500">
+                    {totalCount} {totalCount === 1 ? "item" : "items"} ·{" "}
+                    {orderType === "takeaway"
+                      ? "Takeaway"
+                      : tableNumber
+                        ? `Table ${tableNumber}`
+                        : "Dine-In"}
+                  </p>
+                  <p className="font-mono-tabular text-sm font-bold text-slate-900 sm:text-base">
+                    {formatCurrency(subtotal, settings.currencySymbol)}
+                  </p>
+                </div>
               </div>
-              <div>
-                <p className="text-xs font-medium text-slate-500">
-                  {totalCount} {totalCount === 1 ? "item" : "items"} selected
+              <Button size="md" onClick={() => setCheckoutOpen(true)}>
+                <span>Checkout</span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        )}
+
+        <div className="mx-auto grid max-w-5xl grid-cols-3 gap-2 px-3 py-2 sm:px-6">
+          <a
+            href={settings.instagramUrl || "https://www.instagram.com/"}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group flex items-center justify-center gap-2 rounded-xl border border-[#DBE3DF] bg-[#F4F6F5]/70 px-2.5 py-2 text-center transition-colors hover:border-[#065F46]/40 hover:bg-white sm:justify-between sm:px-3.5"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-rose-700">
+                <Instagram className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 text-left">
+                <p className="truncate text-xs font-semibold text-slate-900">
+                  Instagram
                 </p>
-                <p className="font-mono-tabular text-base font-bold text-slate-900">
-                  {formatCurrency(subtotal, settings.currencySymbol)}
+                <p className="hidden truncate text-[10px] text-slate-500 sm:block">
+                  Follow & tag us
                 </p>
               </div>
             </div>
-            <Button size="lg" onClick={() => setCheckoutOpen(true)}>
-              <span>Checkout</span>
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-          </div>
+            <ExternalLink className="hidden h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-[#065F46] sm:block" />
+          </a>
+
+          <button
+            type="button"
+            onClick={() => {
+              setGallerySubmitted(false);
+              setGalleryOpen(true);
+            }}
+            className="group flex items-center justify-center gap-2 rounded-xl border border-[#065F46]/35 bg-emerald-50/70 px-2.5 py-2 text-center transition-colors hover:border-[#065F46] hover:bg-emerald-50 cursor-pointer sm:justify-between sm:px-3.5"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#065F46] text-white">
+                <Camera className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 text-left">
+                <p className="truncate text-xs font-semibold text-slate-900">
+                  Gallery
+                </p>
+                <p className="truncate text-[10px] font-medium text-[#065F46]">
+                  {settings.reviewDiscountPercent}% off
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="hidden h-3.5 w-3.5 shrink-0 text-[#065F46] sm:block" />
+          </button>
+
+          <a
+            href={settings.googleReviewUrl || "https://www.google.com/maps"}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="group flex items-center justify-center gap-2 rounded-xl border border-[#DBE3DF] bg-[#F4F6F5]/70 px-2.5 py-2 text-center transition-colors hover:border-[#065F46]/40 hover:bg-white sm:justify-between sm:px-3.5"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-50 text-sky-700">
+                <Star className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 text-left">
+                <p className="truncate text-xs font-semibold text-slate-900">
+                  Google
+                </p>
+                <p className="hidden truncate text-[10px] text-slate-500 sm:block">
+                  Rate us on GMB
+                </p>
+              </div>
+            </div>
+            <ExternalLink className="hidden h-3.5 w-3.5 shrink-0 text-slate-400 group-hover:text-[#065F46] sm:block" />
+          </a>
         </div>
-      )}
+      </div>
 
       {/* Dish Detail Preview Modal */}
       <Modal
@@ -738,6 +848,89 @@ export function CustomerMenuClient({
         )}
       </Modal>
 
+      {/* My Orders & DB Order Lookup Modal */}
+      <Modal
+        open={myOrdersOpen}
+        onClose={() => setMyOrdersOpen(false)}
+        title="Your Orders"
+        subtitle="View your placed order status or find an order by Order # or Phone"
+      >
+        <div className="flex flex-col gap-5">
+          {recentOrders.length > 0 && (
+            <div className="flex flex-col gap-2.5">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Recent Orders on This Device
+              </p>
+              {recentOrders.map((ord) => (
+                <Link
+                  key={ord._id}
+                  href={`/order/${ord._id}`}
+                  onClick={() => setMyOrdersOpen(false)}
+                  className="flex flex-col gap-2 rounded-2xl border border-[#DBE3DF] bg-[#F4F6F5] p-3.5 transition-colors hover:border-[#065F46]/50 hover:bg-emerald-50/30"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-tabular rounded-lg bg-slate-900 px-2 py-0.5 text-xs font-bold text-white">
+                        {ord.orderType === "takeaway" || ord.tableNumber === 0
+                          ? "Takeaway"
+                          : `Table ${ord.tableNumber}`}
+                      </span>
+                      <span className="font-mono-tabular text-xs font-semibold text-slate-800">
+                        {ord.orderNumber}
+                      </span>
+                    </div>
+                    <OrderStatusBadge status={ord.status} />
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    {ord.items
+                      .map((i) => `${i.quantity}x ${i.name}`)
+                      .join(", ")}
+                  </p>
+                  <div className="flex items-center justify-between text-xs font-semibold text-slate-900">
+                    <span className="text-slate-500 font-normal">
+                      {formatElapsed(ord.createdAt)}
+                    </span>
+                    <span className="font-mono-tabular inline-flex items-center gap-1 text-[#065F46]">
+                      {formatCurrency(ord.finalTotal, settings.currencySymbol)}
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          )}
+
+          <form
+            onSubmit={handleOrderLookup}
+            className="flex flex-col gap-3 border-t border-[#E9EEEC] pt-4"
+          >
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              Find Order by Order # or Phone
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Input
+                label="Order Number"
+                value={lookupOrderNumber}
+                onChange={(e) => setLookupOrderNumber(e.target.value)}
+                placeholder="e.g. ORD-1001"
+                leftIcon={<Hash className="h-3.5 w-3.5" />}
+              />
+              <Input
+                label="Phone Number"
+                type="tel"
+                value={lookupPhone}
+                onChange={(e) => setLookupPhone(e.target.value)}
+                placeholder="e.g. 9876543210"
+                leftIcon={<Phone className="h-3.5 w-3.5" />}
+              />
+            </div>
+            <Button type="submit" variant="outline" loading={lookingUp}>
+              Find My Order
+            </Button>
+          </form>
+        </div>
+      </Modal>
+
       {/* Gallery Photo & Video Review Modal */}
       <Modal
         open={galleryOpen}
@@ -768,8 +961,9 @@ export function CustomerMenuClient({
         ) : (
           <ReviewUploadForm
             discountPercent={settings.reviewDiscountPercent}
-            tables={tables}
+            tables={tablesState}
             defaultTableNumber={tableNumber}
+            defaultOrderType={orderType}
             onSubmitted={() => setGallerySubmitted(true)}
           />
         )}
@@ -779,8 +973,16 @@ export function CustomerMenuClient({
       <Drawer
         open={checkoutOpen}
         onClose={() => setCheckoutOpen(false)}
-        title="Complete Your Table Order"
-        subtitle="Confirm your dishes, table number, and contact details"
+        title={
+          orderType === "takeaway"
+            ? "Complete Takeaway Order"
+            : "Complete Your Table Order"
+        }
+        subtitle={
+          orderType === "takeaway"
+            ? "Confirm your dishes and contact details for counter pickup"
+            : "Confirm your dishes, table number, and contact details"
+        }
       >
         <form onSubmit={handlePlaceOrder} className="flex flex-col gap-5">
           {cartEntries.length > 0 ? (
@@ -844,43 +1046,90 @@ export function CustomerMenuClient({
             </div>
           )}
 
-          {tablesState.length > 0 ? (
-            <Select
-              label="Table Number"
-              value={tableNumber}
-              onChange={(e) => setTableNumber(e.target.value)}
-              required
+          {/* Order Mode Switcher inside Checkout */}
+          <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#DBE3DF] bg-[#F4F6F5] p-1">
+            <button
+              type="button"
+              onClick={() => setOrderType("dine_in")}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer",
+                orderType === "dine_in"
+                  ? "bg-white text-slate-900 shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
+              )}
             >
-              <option value="">Select your table</option>
-              {tablesState.map((t) => (
-                <option key={t._id} value={String(t.tableNumber)}>
-                  Table {t.tableNumber} — {t.label} ({t.capacity} seats)
-                  {t.occupied ? " · Occupied" : ""}
-                </option>
-              ))}
-            </Select>
-          ) : (
-            <Input
-              label="Table Number"
-              type="number"
-              min={1}
-              value={tableNumber}
-              onChange={(e) => setTableNumber(e.target.value)}
-              placeholder="e.g. 5"
-              leftIcon={<MapPin className="h-4 w-4" />}
-              required
-            />
-          )}
+              <MapPin className="h-3.5 w-3.5 text-[#065F46]" />
+              <span>Dine-In (Table)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOrderType("takeaway")}
+              className={cn(
+                "flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-all cursor-pointer",
+                orderType === "takeaway"
+                  ? "bg-[#065F46] text-white shadow-xs"
+                  : "text-slate-500 hover:text-slate-800"
+              )}
+            >
+              <ShoppingBag className="h-3.5 w-3.5" />
+              <span>Takeaway</span>
+            </button>
+          </div>
 
-          {selectedTableInfo?.occupied && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
-              <span className="font-semibold">
-                Table {selectedTableInfo.tableNumber} is currently occupied.
-              </span>{" "}
-              To add items to your running table order, enter the same phone
-              number used for the original order; otherwise please select your
-              own table.
+          {orderType === "takeaway" ? (
+            <div className="flex items-center gap-3 rounded-xl border border-[#065F46]/25 bg-emerald-50/50 px-3.5 py-3 text-xs text-slate-700">
+              <ShoppingBag className="h-4 w-4 shrink-0 text-[#065F46]" />
+              <div>
+                <p className="font-semibold text-slate-900">
+                  Takeaway Counter Pickup
+                </p>
+                <p className="text-slate-600">
+                  No table reservation required. Your order goes directly to
+                  our kitchen for packing.
+                </p>
+              </div>
             </div>
+          ) : (
+            <>
+              {tablesState.length > 0 ? (
+                <Select
+                  label="Table Number"
+                  value={tableNumber}
+                  onChange={(e) => setTableNumber(e.target.value)}
+                  required
+                >
+                  <option value="">Select your table</option>
+                  {tablesState.map((t) => (
+                    <option key={t._id} value={String(t.tableNumber)}>
+                      Table {t.tableNumber} — {t.label} ({t.capacity} seats)
+                      {t.occupied ? " · Occupied" : ""}
+                    </option>
+                  ))}
+                </Select>
+              ) : (
+                <Input
+                  label="Table Number"
+                  type="number"
+                  min={1}
+                  value={tableNumber}
+                  onChange={(e) => setTableNumber(e.target.value)}
+                  placeholder="e.g. 5"
+                  leftIcon={<MapPin className="h-4 w-4" />}
+                  required
+                />
+              )}
+
+              {selectedTableInfo?.occupied && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
+                  <span className="font-semibold">
+                    Table {selectedTableInfo.tableNumber} is currently occupied.
+                  </span>{" "}
+                  To add items to your running table order, enter the same phone
+                  number used for the original order; otherwise please select
+                  your own table.
+                </div>
+              )}
+            </>
           )}
 
           {cartEntries.length > 0 && (

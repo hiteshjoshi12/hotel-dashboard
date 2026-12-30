@@ -11,14 +11,18 @@ export async function uploadFileToImageKit(params: {
   file: File;
   scope: ImageKitScope;
   orderId?: string;
+  orderType?: "dine_in" | "takeaway";
   tableNumber?: number;
   onProgress?: (percent: number) => void;
 }): Promise<ImageKitUploadResult> {
   const query = new URLSearchParams({ scope: params.scope });
   if (params.orderId) {
     query.set("orderId", params.orderId);
-  } else if (params.tableNumber !== undefined) {
-    query.set("tableNumber", String(params.tableNumber));
+  } else {
+    if (params.orderType) query.set("orderType", params.orderType);
+    if (params.tableNumber !== undefined) {
+      query.set("tableNumber", String(params.tableNumber));
+    }
   }
 
   const authRes = await fetch(`/api/imagekit/auth?${query.toString()}`, {

@@ -1,10 +1,19 @@
 import { NextResponse } from "next/server";
 import { ensureSeeded } from "@/lib/seed";
-import { Order, type IOrder, type IOrderItem } from "@/models/Order";
+import {
+  Order,
+  type IOrder,
+  type IOrderItem,
+  type OrderType,
+} from "@/models/Order";
 import { MenuItem } from "@/models/MenuItem";
 import { Table } from "@/models/Table";
 import { getSession } from "@/lib/auth";
 import { requireRole } from "@/lib/api-auth";
+import {
+  attachGuestOrderCookie,
+  readGuestOrderIds,
+} from "@/lib/guest-orders";
 import {
   isValidObjectId,
   isValidPhone,
@@ -93,7 +102,7 @@ export async function GET(request: Request) {
 
     if (tableParam) {
       const tbl = Number(tableParam);
-      if (Number.isInteger(tbl) && tbl > 0) filter.tableNumber = tbl;
+      if (Number.isInteger(tbl) && tbl >= 0) filter.tableNumber = tbl;
     }
 
     const orders = await Order.find(filter)
@@ -122,23 +131,33 @@ export async function POST(request: Request) {
     const source =
       body.source === "admin" && isAdmin ? "admin" : "customer_qr";
 
-    const tableNumber = Number(body.tableNumber);
-    if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 500) {
-      return NextResponse.json(
-        { error: "Please select a valid table number (1-500)." },
-        { status: 400 }
-      );
-    }
+    const orderType: OrderType =
+      body.orderType === "takeaway" ? "takeaway" : "dine_in";
 
-    if (source === "customer_qr") {
-      const totalActiveTables = await Table.countDocuments({ active: true });
-      if (totalActiveTables > 0) {
-        const tableActive = await Table.exists({ tableNumber, active: true });
-        if (!tableActive) {
-          return NextResponse.json(
-            { error: `Table ${tableNumber} is currently unavailable.` },
-            { status: 400 }
-          );
+    let tableNumber = 0;
+    if (orderType === "dine_in") {
+      tableNumber = Number(body.tableNumber);
+      if (
+        !Number.isInteger(tableNumber) ||
+        tableNumber < 1 ||
+        tableNumber > 500
+      ) {
+        return NextResponse.json(
+          { error: "Please select a valid table number (1-500)." },
+          { status: 400 }
+        );
+      }
+
+      if (source === "customer_qr") {
+        const totalActiveTables = await Table.countDocuments({ active: true });
+        if (totalActiveTables > 0) {
+          const tableActive = await Table.exists({ tableNumber, active: true });
+          if (!tableActive) {
+            return NextResponse.json(
+              { error: `Table ${tableNumber} is currently unavailable.` },
+              { status: 400 }
+            );
+          }
         }
       }
     }
@@ -268,42 +287,52 @@ export async function POST(request: Request) {
       }
     }
 
-    // Smart Table Lock: check if table already has a running order
-    const existingActiveOrder = await Order.findOne({
-      tableNumber,
-      status: { $in: ACTIVE_ORDER_STATUSES },
-    }).sort({ createdAt: -1 });
+    const existingCookieIds =
+      source === "customer_qr" ? await readGuestOrderIds() : [];
 
-    if (existingActiveOrder) {
-      if (source === "admin") {
+    // Smart Table Lock applies only to Dine-In tables (Takeaway orders are independent)
+    if (orderType === "dine_in") {
+      const existingActiveOrder = await Order.findOne({
+        orderType: { $ne: "takeaway" },
+        tableNumber,
+        status: { $in: ACTIVE_ORDER_STATUSES },
+      }).sort({ createdAt: -1 });
+
+      if (existingActiveOrder) {
+        if (source === "admin") {
+          return NextResponse.json(
+            {
+              error: `Table ${tableNumber} already has an active order (${existingActiveOrder.orderNumber}). Add items to the running order instead.`,
+            },
+            { status: 409 }
+          );
+        }
+
+        if (phonesMatch(customerPhone, existingActiveOrder.customerPhone)) {
+          const updated = await appendItemsToOrder(
+            existingActiveOrder,
+            normalizedItems,
+            notes
+          );
+          const response = NextResponse.json(
+            { order: updated, appended: true },
+            { status: 200 }
+          );
+          attachGuestOrderCookie(
+            response,
+            existingCookieIds,
+            updated._id.toString()
+          );
+          return response;
+        }
+
         return NextResponse.json(
           {
-            error: `Table ${tableNumber} already has an active order (${existingActiveOrder.orderNumber}). Add items to the running order instead.`,
+            error: `Table ${tableNumber} is currently occupied with an active order. Please check your table number or enter the phone number used on your table's order.`,
           },
           { status: 409 }
         );
       }
-
-      // Same guest (matching phone number) -> append new items to their running order
-      if (phonesMatch(customerPhone, existingActiveOrder.customerPhone)) {
-        const updated = await appendItemsToOrder(
-          existingActiveOrder,
-          normalizedItems,
-          notes
-        );
-        return NextResponse.json(
-          { order: updated, appended: true },
-          { status: 200 }
-        );
-      }
-
-      // Different guest -> block duplicate order on occupied table
-      return NextResponse.json(
-        {
-          error: `Table ${tableNumber} is currently occupied with an active order. Please check your table number or enter the phone number used on your table's order.`,
-        },
-        { status: 409 }
-      );
     }
 
     const subtotal = normalizedItems.reduce(
@@ -315,6 +344,7 @@ export async function POST(request: Request) {
 
     const order = await Order.create({
       orderNumber,
+      orderType,
       tableNumber,
       customerName: customerName.slice(0, 80),
       customerPhone: customerPhone.slice(0, 20),
@@ -329,7 +359,14 @@ export async function POST(request: Request) {
       source,
     });
 
-    return NextResponse.json({ order, appended: false }, { status: 201 });
+    const response = NextResponse.json(
+      { order, appended: false },
+      { status: 201 }
+    );
+    if (source === "customer_qr") {
+      attachGuestOrderCookie(response, existingCookieIds, order._id.toString());
+    }
+    return response;
   } catch (err) {
     console.error("POST /api/orders error:", err);
     return NextResponse.json(

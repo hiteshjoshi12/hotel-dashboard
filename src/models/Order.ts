@@ -14,6 +14,8 @@ export type DiscountStatus =
   | "approved"
   | "rejected";
 
+export type OrderType = "dine_in" | "takeaway";
+
 export interface IOrderItem {
   menuItemId: mongoose.Types.ObjectId;
   name: string;
@@ -24,6 +26,7 @@ export interface IOrderItem {
 
 export interface IOrder extends Document {
   orderNumber: string;
+  orderType: OrderType;
   tableNumber: number;
   customerName: string;
   customerPhone: string;
@@ -58,7 +61,13 @@ const OrderItemSchema = new Schema<IOrderItem>(
 const OrderSchema = new Schema<IOrder>(
   {
     orderNumber: { type: String, required: true, unique: true, index: true },
-    tableNumber: { type: Number, required: true, index: true },
+    orderType: {
+      type: String,
+      enum: ["dine_in", "takeaway"],
+      default: "dine_in",
+      index: true,
+    },
+    tableNumber: { type: Number, default: 0, index: true },
     customerName: { type: String, required: true, trim: true },
     customerPhone: { type: String, required: true, trim: true },
     notes: { type: String, default: "", trim: true },

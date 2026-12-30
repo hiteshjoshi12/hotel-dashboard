@@ -16,6 +16,8 @@ export type DiscountStatus =
 
 export type ReviewStatus = "pending" | "approved" | "rejected";
 
+export type OrderType = "dine_in" | "takeaway";
+
 export interface SettingsDTO {
   _id: string;
   hotelName: string;
@@ -60,6 +62,7 @@ export interface OrderItemDTO {
 export interface OrderDTO {
   _id: string;
   orderNumber: string;
+  orderType?: OrderType;
   tableNumber: number;
   customerName: string;
   customerPhone: string;

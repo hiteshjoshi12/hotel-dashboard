@@ -75,7 +75,11 @@ export function OrderTrackerClient({
       <header className="border-b border-[#DBE3DF] bg-white/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
           <Link
-            href={`/menu?table=${order.tableNumber}`}
+            href={
+              order.orderType === "takeaway" || order.tableNumber === 0
+                ? "/menu"
+                : `/menu?table=${order.tableNumber}`
+            }
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -85,7 +89,9 @@ export function OrderTrackerClient({
             {settings.hotelName}
           </span>
           <span className="font-mono-tabular shrink-0 rounded-lg border border-[#DBE3DF] bg-[#F4F6F5] px-2.5 py-1 text-xs font-semibold text-slate-800">
-            Table {order.tableNumber}
+            {order.orderType === "takeaway" || order.tableNumber === 0
+              ? "Takeaway"
+              : `Table ${order.tableNumber}`}
           </span>
         </div>
       </header>
@@ -105,8 +111,9 @@ export function OrderTrackerClient({
                   Thank you, {order.customerName}
                 </h1>
                 <p className="mt-1 text-xs text-slate-500">
-                  Your order for Table {order.tableNumber} is synced live with
-                  our kitchen.
+                  {order.orderType === "takeaway" || order.tableNumber === 0
+                    ? "Your takeaway order is synced live with our kitchen for counter pickup."
+                    : `Your order for Table ${order.tableNumber} is synced live with our kitchen.`}
                 </p>
               </div>
               <DiscountStatusBadge

@@ -15,6 +15,8 @@ export async function GET(request: Request) {
     const [tables, occupiedTableNumbers] = await Promise.all([
       Table.find(filter).sort({ tableNumber: 1 }).lean(),
       Order.distinct("tableNumber", {
+        orderType: { $ne: "takeaway" },
+        tableNumber: { $gte: 1 },
         status: { $in: ["pending", "preparing", "ready", "served"] },
       }),
     ]);

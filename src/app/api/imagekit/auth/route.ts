@@ -61,8 +61,10 @@ export async function GET(request: Request) {
           );
         }
       } else {
+        const orderType = searchParams.get("orderType");
         const tbl = Number(tableParam);
-        if (!Number.isInteger(tbl) || tbl < 1 || tbl > 500) {
+        const isTakeaway = orderType === "takeaway" || tbl === 0;
+        if (!isTakeaway && (!Number.isInteger(tbl) || tbl < 1 || tbl > 500)) {
           return NextResponse.json(
             { error: "Please select a valid table number before uploading." },
             { status: 400 }

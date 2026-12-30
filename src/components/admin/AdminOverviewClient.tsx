@@ -37,6 +37,7 @@ export function AdminOverviewClient({
 
   const activeByTable = new Map<number, OrderDTO[]>();
   for (const order of activeOrders) {
+    if (order.orderType === "takeaway" || order.tableNumber < 1) continue;
     const existing = activeByTable.get(order.tableNumber) || [];
     existing.push(order);
     activeByTable.set(order.tableNumber, existing);
@@ -251,8 +252,19 @@ export function AdminOverviewClient({
               <div key={order._id} className="flex flex-col gap-2 p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono-tabular rounded-md bg-slate-900 px-2 py-0.5 text-xs font-semibold text-white">
-                      Table {order.tableNumber}
+                    <span
+                      className={cn(
+                        "font-mono-tabular rounded-md px-2 py-0.5 text-xs font-semibold",
+                        order.orderType === "takeaway" ||
+                          order.tableNumber === 0
+                          ? "bg-[#065F46] text-white"
+                          : "bg-slate-900 text-white"
+                      )}
+                    >
+                      {order.orderType === "takeaway" ||
+                      order.tableNumber === 0
+                        ? "Takeaway"
+                        : `Table ${order.tableNumber}`}
                     </span>
                     <span className="font-mono-tabular text-xs font-semibold text-slate-700">
                       {order.orderNumber}
@@ -302,7 +314,10 @@ export function AdminOverviewClient({
                       </p>
                     </td>
                     <td className="px-5 py-3.5 font-mono-tabular font-semibold text-slate-800">
-                      Table {order.tableNumber}
+                      {order.orderType === "takeaway" ||
+                      order.tableNumber === 0
+                        ? "Takeaway"
+                        : `Table ${order.tableNumber}`}
                     </td>
                     <td className="px-5 py-3.5">
                       <p className="font-medium text-slate-900">

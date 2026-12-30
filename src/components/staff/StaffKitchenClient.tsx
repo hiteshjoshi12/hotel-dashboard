@@ -227,8 +227,19 @@ export function StaffKitchenClient({
                   <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-3.5">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono-tabular rounded-xl bg-white px-3 py-1 text-base font-bold text-slate-950">
-                          Table {order.tableNumber}
+                        <span
+                          className={cn(
+                            "font-mono-tabular rounded-xl px-3 py-1 text-base font-bold",
+                            order.orderType === "takeaway" ||
+                              order.tableNumber === 0
+                              ? "bg-amber-400 text-slate-950"
+                              : "bg-white text-slate-950"
+                          )}
+                        >
+                          {order.orderType === "takeaway" ||
+                          order.tableNumber === 0
+                            ? "Takeaway"
+                            : `Table ${order.tableNumber}`}
                         </span>
                         <span className="font-mono-tabular text-xs text-slate-400">
                           {order.orderNumber}
@@ -311,7 +322,12 @@ export function StaffKitchenClient({
                   {order.status === "served" && (
                     <div className="flex items-center justify-center gap-1.5 py-1.5 text-xs font-medium text-emerald-400">
                       <CheckCircle2 className="h-4 w-4" />
-                      <span>Delivered to Table {order.tableNumber}</span>
+                      <span>
+                        {order.orderType === "takeaway" ||
+                        order.tableNumber === 0
+                          ? "Handed Over for Takeaway"
+                          : `Delivered to Table ${order.tableNumber}`}
+                      </span>
                     </div>
                   )}
                 </div>

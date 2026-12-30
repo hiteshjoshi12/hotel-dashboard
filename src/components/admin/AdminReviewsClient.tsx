@@ -154,7 +154,9 @@ export function AdminReviewsClient({
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-mono-tabular rounded-lg bg-slate-900 px-2 py-0.5 text-xs font-bold text-white">
-                          Table {review.tableNumber}
+                          {review.tableNumber === 0
+                            ? "Takeaway"
+                            : `Table ${review.tableNumber}`}
                         </span>
                         <span className="font-mono-tabular text-xs font-semibold text-slate-600">
                           {review.orderNumber === "GALLERY"
