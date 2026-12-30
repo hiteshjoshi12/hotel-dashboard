@@ -262,7 +262,23 @@ export function CustomerMenuClient({
     }
   }
 
-  const primaryRecentOrder = recentOrders[0] || null;
+  const contextOrders = useMemo(() => {
+    const active = recentOrders.filter((o) =>
+      ["pending", "preparing", "ready", "served"].includes(o.status)
+    );
+    if (orderType === "takeaway") {
+      return active.filter(
+        (o) => o.orderType === "takeaway" || o.tableNumber === 0
+      );
+    }
+    const tbl = Number(tableNumber);
+    if (!Number.isInteger(tbl) || tbl < 1) return [];
+    return active.filter(
+      (o) => o.orderType !== "takeaway" && o.tableNumber === tbl
+    );
+  }, [recentOrders, orderType, tableNumber]);
+
+  const primaryRecentOrder = contextOrders[0] || null;
 
   return (
     <div className="min-h-screen bg-[#F4F6F5] pb-44 text-slate-900">
@@ -856,12 +872,14 @@ export function CustomerMenuClient({
         subtitle="View your placed order status or find an order by Order # or Phone"
       >
         <div className="flex flex-col gap-5">
-          {recentOrders.length > 0 && (
+          {contextOrders.length > 0 && (
             <div className="flex flex-col gap-2.5">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Recent Orders on This Device
+                {orderType === "takeaway"
+                  ? "Your Active Takeaway Orders"
+                  : `Active Order on Table ${tableNumber}`}
               </p>
-              {recentOrders.map((ord) => (
+              {contextOrders.map((ord) => (
                 <Link
                   key={ord._id}
                   href={`/order/${ord._id}`}

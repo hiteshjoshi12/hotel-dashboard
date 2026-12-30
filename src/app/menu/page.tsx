@@ -66,10 +66,10 @@ export default async function MenuPage({
       guestOrderIds.length > 0
         ? Order.find({
             _id: { $in: guestOrderIds },
-            status: { $ne: "cancelled" },
+            status: { $in: ["pending", "preparing", "ready", "served"] },
           })
             .sort({ createdAt: -1 })
-            .limit(4)
+            .limit(5)
             .lean()
         : Promise.resolve([]),
     ]);
