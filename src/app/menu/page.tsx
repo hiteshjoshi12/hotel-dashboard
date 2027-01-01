@@ -18,12 +18,14 @@ function maskPhone(phone: string): string {
 export default async function MenuPage({
   searchParams,
 }: {
-  searchParams: Promise<{ table?: string }>;
+  searchParams: Promise<{ table?: string; mode?: string }>;
 }) {
   const resolvedParams = await searchParams;
   const initialTable = resolvedParams.table
     ? Number(resolvedParams.table)
     : undefined;
+  const initialMode =
+    resolvedParams.mode === "takeaway" ? "takeaway" : "dine_in";
 
   let settings: SettingsDTO = {
     _id: "default",
@@ -103,6 +105,7 @@ export default async function MenuPage({
       items={items}
       tables={tables}
       guestOrders={guestOrders}
+      initialMode={initialMode}
       initialTable={
         initialTable && Number.isInteger(initialTable) && initialTable > 0
           ? initialTable

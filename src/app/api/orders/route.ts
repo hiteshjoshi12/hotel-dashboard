@@ -225,13 +225,26 @@ export async function POST(request: Request) {
       .trim()
       .slice(0, 400);
 
-    // Admin explicitly appending items to an existing open order
-    if (isAdmin && body.appendOrderId) {
+    const existingCookieIds =
+      source === "customer_qr" ? await readGuestOrderIds() : [];
+
+    // Explicit append to an existing open order (Admin OR same-session Guest via cookie)
+    if (body.appendOrderId && (isAdmin || source === "customer_qr")) {
       const appendId = String(body.appendOrderId).trim();
       if (!isValidObjectId(appendId)) {
         return NextResponse.json(
           { error: "Invalid target order ID." },
           { status: 400 }
+        );
+      }
+
+      if (!isAdmin && !existingCookieIds.includes(appendId)) {
+        return NextResponse.json(
+          {
+            error:
+              "Order session could not be verified. Enter your phone number to add items to your table order.",
+          },
+          { status: 403 }
         );
       }
 
@@ -259,10 +272,18 @@ export async function POST(request: Request) {
         normalizedItems,
         notes
       );
-      return NextResponse.json(
+      const response = NextResponse.json(
         { order: updated, appended: true },
         { status: 200 }
       );
+      if (source === "customer_qr") {
+        attachGuestOrderCookie(
+          response,
+          existingCookieIds,
+          updated._id.toString()
+        );
+      }
+      return response;
     }
 
     const customerName =
@@ -271,24 +292,6 @@ export async function POST(request: Request) {
     const customerPhone =
       String(body.customerPhone || "").trim() ||
       (source === "admin" ? "Walk-in" : "");
-
-    if (source === "customer_qr") {
-      if (customerName.length < 2 || customerName.length > 80) {
-        return NextResponse.json(
-          { error: "Please enter a valid name (2-80 characters)." },
-          { status: 400 }
-        );
-      }
-      if (!isValidPhone(customerPhone)) {
-        return NextResponse.json(
-          { error: "Please enter a valid phone number (7-15 digits)." },
-          { status: 400 }
-        );
-      }
-    }
-
-    const existingCookieIds =
-      source === "customer_qr" ? await readGuestOrderIds() : [];
 
     // Smart Table Lock applies only to Dine-In tables (Takeaway orders are independent)
     if (orderType === "dine_in") {
@@ -308,7 +311,14 @@ export async function POST(request: Request) {
           );
         }
 
-        if (phonesMatch(customerPhone, existingActiveOrder.customerPhone)) {
+        const isSameSession = existingCookieIds.includes(
+          existingActiveOrder._id.toString()
+        );
+
+        if (
+          isSameSession ||
+          phonesMatch(customerPhone, existingActiveOrder.customerPhone)
+        ) {
           const updated = await appendItemsToOrder(
             existingActiveOrder,
             normalizedItems,
@@ -331,6 +341,21 @@ export async function POST(request: Request) {
             error: `Table ${tableNumber} is currently occupied with an active order. Please check your table number or enter the phone number used on your table's order.`,
           },
           { status: 409 }
+        );
+      }
+    }
+
+    if (source === "customer_qr") {
+      if (customerName.length < 2 || customerName.length > 80) {
+        return NextResponse.json(
+          { error: "Please enter a valid name (2-80 characters)." },
+          { status: 400 }
+        );
+      }
+      if (!isValidPhone(customerPhone)) {
+        return NextResponse.json(
+          { error: "Please enter a valid phone number (7-15 digits)." },
+          { status: 400 }
         );
       }
     }

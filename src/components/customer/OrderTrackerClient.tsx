@@ -15,6 +15,7 @@ import {
   Receipt,
   Hourglass,
   Ban,
+  Plus,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
 import { DietaryMark } from "@/components/ui/DietaryMark";
@@ -77,7 +78,7 @@ export function OrderTrackerClient({
           <Link
             href={
               order.orderType === "takeaway" || order.tableNumber === 0
-                ? "/menu"
+                ? "/menu?mode=takeaway"
                 : `/menu?table=${order.tableNumber}`
             }
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
@@ -121,6 +122,24 @@ export function OrderTrackerClient({
                 percent={order.discountPercent}
               />
             </div>
+
+            {["pending", "preparing", "ready", "served"].includes(
+              order.status
+            ) && (
+              <div className="mt-4">
+                <Link
+                  href={
+                    order.orderType === "takeaway" || order.tableNumber === 0
+                      ? "/menu?mode=takeaway"
+                      : `/menu?table=${order.tableNumber}`
+                  }
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#065F46]/35 bg-emerald-50 px-3.5 text-xs font-semibold text-[#065F46] transition-colors hover:bg-emerald-100/70"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add More Dishes to This Order</span>
+                </Link>
+              </div>
+            )}
 
             {order.status !== "cancelled" && (
               <div className="mt-6 grid grid-cols-4 gap-2">

@@ -50,6 +50,7 @@ export function CustomerMenuClient({
   items,
   tables,
   guestOrders = [],
+  initialMode = "dine_in",
   initialTable,
   dbError,
 }: {
@@ -57,6 +58,7 @@ export function CustomerMenuClient({
   items: MenuItemDTO[];
   tables: TableDTO[];
   guestOrders?: OrderDTO[];
+  initialMode?: OrderType;
   initialTable?: number;
   dbError?: boolean;
 }) {
@@ -65,7 +67,8 @@ export function CustomerMenuClient({
 
   const [tablesState, setTablesState] = useState<TableDTO[]>(tables);
   const [recentOrders, setRecentOrders] = useState<OrderDTO[]>(guestOrders);
-  const [orderType, setOrderType] = useState<OrderType>("dine_in");
+  const [orderType, setOrderType] = useState<OrderType>(initialMode);
+  const [appendToTakeaway, setAppendToTakeaway] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   const [dietaryFilter, setDietaryFilter] = useState<"all" | DietaryType>("all");
   const [search, setSearch] = useState("");
@@ -203,6 +206,27 @@ export function CustomerMenuClient({
     }
   }
 
+  const contextOrders = useMemo(() => {
+    const active = recentOrders.filter((o) =>
+      ["pending", "preparing", "ready", "served"].includes(o.status)
+    );
+    if (orderType === "takeaway") {
+      return active.filter(
+        (o) => o.orderType === "takeaway" || o.tableNumber === 0
+      );
+    }
+    const tbl = Number(tableNumber);
+    if (!Number.isInteger(tbl) || tbl < 1) return [];
+    return active.filter(
+      (o) => o.orderType !== "takeaway" && o.tableNumber === tbl
+    );
+  }, [recentOrders, orderType, tableNumber]);
+
+  const primaryRecentOrder = contextOrders[0] || null;
+  const isAppendingOwnOrder = Boolean(
+    primaryRecentOrder && (orderType === "dine_in" || appendToTakeaway)
+  );
+
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
     if (cartEntries.length === 0) return;
@@ -215,14 +239,17 @@ export function CustomerMenuClient({
         return;
       }
     }
-    if (customerName.trim().length < 2) {
-      toast("Please enter your name (at least 2 characters).", "error");
-      return;
-    }
-    const phoneDigits = customerPhone.replace(/\D/g, "");
-    if (phoneDigits.length < 7 || phoneDigits.length > 15) {
-      toast("Please enter a valid phone number (7-15 digits).", "error");
-      return;
+
+    if (!isAppendingOwnOrder) {
+      if (customerName.trim().length < 2) {
+        toast("Please enter your name (at least 2 characters).", "error");
+        return;
+      }
+      const phoneDigits = customerPhone.replace(/\D/g, "");
+      if (phoneDigits.length < 7 || phoneDigits.length > 15) {
+        toast("Please enter a valid phone number (7-15 digits).", "error");
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -233,8 +260,11 @@ export function CustomerMenuClient({
         body: JSON.stringify({
           orderType,
           tableNumber: tbl,
-          customerName: customerName.trim(),
-          customerPhone: customerPhone.trim(),
+          appendOrderId: isAppendingOwnOrder
+            ? primaryRecentOrder?._id
+            : undefined,
+          customerName: isAppendingOwnOrder ? undefined : customerName.trim(),
+          customerPhone: isAppendingOwnOrder ? undefined : customerPhone.trim(),
           notes: notes.trim(),
           items: cartEntries.map((entry) => ({
             menuItemId: entry.item._id,
@@ -261,24 +291,6 @@ export function CustomerMenuClient({
       setSubmitting(false);
     }
   }
-
-  const contextOrders = useMemo(() => {
-    const active = recentOrders.filter((o) =>
-      ["pending", "preparing", "ready", "served"].includes(o.status)
-    );
-    if (orderType === "takeaway") {
-      return active.filter(
-        (o) => o.orderType === "takeaway" || o.tableNumber === 0
-      );
-    }
-    const tbl = Number(tableNumber);
-    if (!Number.isInteger(tbl) || tbl < 1) return [];
-    return active.filter(
-      (o) => o.orderType !== "takeaway" && o.tableNumber === tbl
-    );
-  }, [recentOrders, orderType, tableNumber]);
-
-  const primaryRecentOrder = contextOrders[0] || null;
 
   return (
     <div className="min-h-screen bg-[#F4F6F5] pb-44 text-slate-900">
@@ -1095,17 +1107,48 @@ export function CustomerMenuClient({
           </div>
 
           {orderType === "takeaway" ? (
-            <div className="flex items-center gap-3 rounded-xl border border-[#065F46]/25 bg-emerald-50/50 px-3.5 py-3 text-xs text-slate-700">
-              <ShoppingBag className="h-4 w-4 shrink-0 text-[#065F46]" />
-              <div>
-                <p className="font-semibold text-slate-900">
-                  Takeaway Counter Pickup
-                </p>
-                <p className="text-slate-600">
-                  No table reservation required. Your order goes directly to
-                  our kitchen for packing.
-                </p>
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center gap-3 rounded-xl border border-[#065F46]/25 bg-emerald-50/50 px-3.5 py-3 text-xs text-slate-700">
+                <ShoppingBag className="h-4 w-4 shrink-0 text-[#065F46]" />
+                <div>
+                  <p className="font-semibold text-slate-900">
+                    Takeaway Counter Pickup
+                  </p>
+                  <p className="text-slate-600">
+                    No table reservation required. Your order goes directly to
+                    our kitchen for packing.
+                  </p>
+                </div>
               </div>
+
+              {primaryRecentOrder && (
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#DBE3DF] bg-[#F4F6F5] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setAppendToTakeaway(true)}
+                    className={cn(
+                      "rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer",
+                      appendToTakeaway
+                        ? "bg-white text-[#065F46] shadow-xs"
+                        : "text-slate-500 hover:text-slate-800"
+                    )}
+                  >
+                    Add to {primaryRecentOrder.orderNumber}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAppendToTakeaway(false)}
+                    className={cn(
+                      "rounded-lg py-1.5 text-xs font-semibold transition-all cursor-pointer",
+                      !appendToTakeaway
+                        ? "bg-white text-slate-900 shadow-xs"
+                        : "text-slate-500 hover:text-slate-800"
+                    )}
+                  >
+                    New Takeaway Order
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <>
@@ -1137,7 +1180,7 @@ export function CustomerMenuClient({
                 />
               )}
 
-              {selectedTableInfo?.occupied && (
+              {selectedTableInfo?.occupied && !isAppendingOwnOrder && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
                   <span className="font-semibold">
                     Table {selectedTableInfo.tableNumber} is currently occupied.
@@ -1150,26 +1193,71 @@ export function CustomerMenuClient({
             </>
           )}
 
+          {isAppendingOwnOrder && primaryRecentOrder && (
+            <div className="rounded-2xl border border-[#065F46]/30 bg-emerald-50/60 p-3.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-[#065F46]">
+                  Adding to Your Running Order ({primaryRecentOrder.orderNumber})
+                </span>
+                <OrderStatusBadge status={primaryRecentOrder.status} />
+              </div>
+              <ul className="mt-2 flex flex-col gap-1 text-slate-700">
+                {primaryRecentOrder.items.map((item, idx) => (
+                  <li
+                    key={`${item.menuItemId}-${idx}`}
+                    className="flex items-center justify-between"
+                  >
+                    <span>
+                      <span className="font-mono-tabular font-semibold">
+                        {item.quantity}x
+                      </span>{" "}
+                      {item.name}
+                    </span>
+                    <span className="font-mono-tabular">
+                      {formatCurrency(
+                        item.price * item.quantity,
+                        settings.currencySymbol
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-2 flex items-center justify-between border-t border-emerald-200/80 pt-2 font-bold text-slate-900">
+                <span>Current Bill</span>
+                <span className="font-mono-tabular">
+                  {formatCurrency(
+                    primaryRecentOrder.finalTotal,
+                    settings.currencySymbol
+                  )}
+                </span>
+              </div>
+            </div>
+          )}
+
           {cartEntries.length > 0 && (
             <>
-              <Input
-                label="Your Name"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Enter your full name"
-                leftIcon={<User className="h-4 w-4" />}
-                required
-              />
+              {!isAppendingOwnOrder && (
+                <>
+                  <Input
+                    label="Your Name"
+                    value={customerName}
+                    onChange={(e) => setCustomerName(e.target.value)}
+                    placeholder="Enter your full name"
+                    leftIcon={<User className="h-4 w-4" />}
+                    required
+                  />
 
-              <Input
-                label="Phone Number"
-                type="tel"
-                value={customerPhone}
-                onChange={(e) => setCustomerPhone(e.target.value)}
-                placeholder="e.g. 9876543210"
-                leftIcon={<Phone className="h-4 w-4" />}
-                required
-              />
+                  <Input
+                    label="Phone Number"
+                    type="tel"
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="e.g. 9876543210"
+                    leftIcon={<Phone className="h-4 w-4" />}
+                    required
+                  />
+                </>
+              )}
 
               <Textarea
                 label="Kitchen Notes (Optional)"
@@ -1186,8 +1274,9 @@ export function CustomerMenuClient({
               >
                 <FileText className="h-4 w-4" />
                 <span>
-                  Place Order (
-                  {formatCurrency(subtotal, settings.currencySymbol)})
+                  {isAppendingOwnOrder && primaryRecentOrder
+                    ? `Add Items to ${primaryRecentOrder.orderNumber} (+${formatCurrency(subtotal, settings.currencySymbol)})`
+                    : `Place Order (${formatCurrency(subtotal, settings.currencySymbol)})`}
                 </span>
               </Button>
             </>
